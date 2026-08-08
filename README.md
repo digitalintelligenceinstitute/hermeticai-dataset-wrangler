@@ -1,7 +1,9 @@
 # HermeticAI · Dataset Wrangler
 
 **A local-first, AI-assisted data wrangling workbench for researchers.**
-*by Digital Intelligence Institute — İstanbul · Viyana · Londra*
+*by Digital Intelligence Institute*
+
+![HermeticAI Dataset Wrangler Ekran Görüntüsü](src/dataset_wrangler/screenshot.png)
 
 The desktop app ships with the Digital Intelligence Institute visual identity (the Beyazıt Tower
 mark, a warm gold palette) in **Dark** and **Light** themes with adjustable **font sizes** — switch
