@@ -1,0 +1,407 @@
+respondent_id,full_name,signup_unix,purchase_serial,survey_date,age,income,gender,city,country,satisfaction,nps_score,plan_tier,internal_notes,feedback
+1,Alan Lovelace,1647282981,44818.6,2023-11-30,34,71708.1,,Los Angeles,UK,5,6,standard,,Way too expensive for what it offers
+2,Ken Johnson,1647219268,44979.9,05.09.2023,19,66796.32,M,los angeles,Germany,1,7,standard,,Freezes for a minute on startup
+3,Radia Hopper,1698394600,44832.8,2023-04-05,,45674.1,MALE,Boston,Turkey,3,2,standard,,Café service was <i>naïve</i> but okay
+4,Barbara Borg,1666460023,44869.9,2023-11-30,36,59488.71,female,LA,France,1,3,standard,,They fixed my problem within an hour
+5,Anita Dijkstra,1658771007,44739.6,2023-11-30,23,30230.49,F,San Francisco,Turkey,5,6,standard,,"Good product, but the cost is prohibitive"
+6,Edsger Liskov,1694150746,45280.5,2023-11-30,,42223.33,F,BOSTN,Turkey,5,7,standard,,Support answered all of my questions
+7,Bjarne Liskov,1671444082,44603.2,05.09.2023,19,40499.34,Male,Los Angeles,USA,3,10,standard,,"Quick, clear replies from the team"
+8,Frances Thompson,1673784974,44619.5,05.09.2023,,49279.38,F, New York ,USA,2,9,standard,,Performance lags badly on big files
+9,Frances Stroustrup,1655208736,45528.9,2023/07/19,,63786.4,F,BOSTN,France,4,8,standard,,The price is high compared to rivals
+10,Ada Hopper,1688497601,45231.1,2023/07/19,23,64299.74,,New York,France,1,8,standard,,"High quality output, very reliable"
+11,Bjarne Knuth,1647325297,44696.9,not-a-date,,69935.97,M,BOSTN,Turkey,4,0,standard,,It takes forever to open a dataset
+12,Bjarne Liskov,1659688048,45062.6,2023-04-05,40,44307.12,Female,san francisco,USA,1,10,standard,,Way too expensive for what it offers
+13,Ada van Rossum,1658792675,45526.5,not-a-date,34,22206.34,F,BOSTN,Turkey,2,3,standard,,The price is high compared to rivals
+14,Shafi Lamport,1702694225,45452.7,2023/07/19,,,M,Los Angeles,USA,2,1,standard,,Support answered all of my questions
+15,Jean Bartik,1676078554,44916.4,05.09.2023,44,,female,LA,France,2,4,standard,,Budget is the only thing stopping us
+16,Anita Allen,1678777063,45596.1,2023-04-05,38,,female,Los Angeles,Germany,2,5,standard,,The results are accurate and trustworthy
+17,Ada McCarthy,1661086167,45531.8,2023-04-05,29,46062.45,Male,Boston,USA,1,8,standard,,Pricing plans are confusing and pricey
+18,Shafi Berners-Lee,1701751303,45508.2,2023-04-05,32,32241.22,F,LA,Turkey,3,0,standard,,It takes forever to open a dataset
+19,Edsger McCarthy,1643413007,45434.6,2023-11-30,59,30089.32,,BOSTN,USA,1,4,standard,,"Good product, but the cost is prohibitive"
+20,Bjarne Allen,1691291791,44754.6,2023/07/19,32,60384.06,Male,san francisco,USA,4,0,standard,,Customer support was very helpful
+21,Margaret Knuth,1695795399,45518.5,05.09.2023,45,53669.43,F,SF,UK,2,0,standard,,Noticeable delay after every click
+22,John Thompson,1704026337,44627.6,05.09.2023,23,45022.08,Male,los angeles,Germany,1,1,standard,,Response time is frustratingly poor
+23,Bjarne Lovelace,1675886463,45525.6,2023-11-30,39,37242.73,female,boston,Turkey,1,10,standard,,Charts look professional out of the box
+24,Radia McCarthy,1649537339,44791.8,not-a-date,26,50939.0,Male,los angeles,Germany,4,8,standard,,The onboarding help was outstanding
+25,Barbara Hopper,1660039783,45115.5,2023-11-30,,44897.06,M,new york,UK,3,3,standard,,We simply cannot justify the licence fee
+26,Jean Knuth,1689202578,45296.4,not-a-date,,66556.92,MALE, New York ,USA,1,1,standard,,Contact us: help@corp.com 🎉
+27,Anita Lamport,1678504041,45195.5,not-a-date,,20651.19,MALE,SF,Turkey,2,7,standard,,Solid product with great data quality
+28,Tim Borg,1646195019,45313.5,2023/07/19,59,40175.47,,boston,France,5,1,standard,,Beautifully designed and dependable
+29,Donald Stroustrup,1667132546,45504.8,2023-11-30,63,66116.46,M,SF,Turkey,4,0,standard,,Performance lags badly on big files
+30,Margaret Goldwasser,1655720336,44872.9,not-a-date,,58027.7,M,BOSTN,France,4,2,standard,,Friendly and knowledgeable help desk
+31,Anita Liskov,1644369744,44860.2,05.09.2023,53,33462.75,female,Bostn,France,3,6,standard,,The results are accurate and trustworthy
+32,Grace Turing,1691610933,44631.0,2023/07/19,999,39924.29,female,SF,USA,5,2,standard,,Excellent service from your engineers
+33,Katherine Liskov,1661868668,44708.1,2023-04-05,,40735.39,F,los angeles,Turkey,4,3,standard,,Performance lags badly on big files
+34,Frances Johnson,1694429103,45583.8,2023-04-05,59,54515.41,M,Los Angeles,Turkey,3,1,standard,,Cheaper alternatives do the same job
+35,Barbara Lamport,1684646658,44870.1,2023-11-30,50,31512.24,Female,Bostn,Turkey,5,4,standard,,Customer support was very helpful
+36,Frances van Rossum,1663570395,44628.7,05.09.2023,24,76083.51,Male,Bostn,UK,3,4,standard,,Support answered all of my questions
+37,John Hamilton,1687341208,45076.1,not-a-date,63,42285.36,,san francisco,USA,1,4,standard,,Friendly and knowledgeable help desk
+38,John Thompson,1664604804,45302.9,05.09.2023,,50981.38,F,Boston,UK,1,3,standard,,Response time is frustratingly poor
+39,Frances Perlman,1647741392,45432.6,05.09.2023,67,51136.66,female,boston,USA,3,0,standard,,The support team resolved my issue fast
+40,Shafi Johnson,1699562430,44612.3,05.09.2023,54,39962.6,Female,Bostn,Turkey,3,2,standard,,Visit <b>https://example.com</b> for more 😀
+41,Edsger Bartik,1661385256,44685.2,2023/07/19,49,,F,Los Angeles,Turkey,5,9,standard,,We simply cannot justify the licence fee
+42,Frances Turing,1681906837,45560.1,2023-04-05,47,55438.08,female,LA,UK,3,10,standard,,Queries take far too long to return
+43,Radia Perlman,1688171896,45459.6,2023-04-05,54,,female,Boston,UK,4,1,standard,,Cost is a real concern for our team
+44,Jean Perlman,1670466289,44724.4,05.09.2023,36,64470.28,MALE,Boston,Turkey,4,1,standard,,Slow rendering makes it hard to work
+45,Ada Berners-Lee,1679666480,44640.2,2023/07/19,57,54966.53,Female,Los Angeles,Turkey,3,2,standard,,Far too costly for a small department
+46,Barbara Thompson,1668620234,45293.7,05.09.2023,24,74271.01,,SF,USA,4,1,standard,,"Rock solid, never crashed on me"
+47,Alan Knuth,1675787078,44961.8,not-a-date,68,52326.54,Female,san francisco,USA,2,4,standard,,Friendly and knowledgeable help desk
+48,Margaret Liskov,1661849288,45150.8,2023-11-30,63,51358.4,MALE,new york,UK,1,7,standard,,It takes forever to open a dataset
+49,John Dijkstra,1666737221,44790.6,2023-11-30,50,47826.05,Male,SF,USA,3,6,standard,,Budget is the only thing stopping us
+50,Shafi Dijkstra,1670962488,45138.6,05.09.2023,19,80153.87,M,Los Angeles,Turkey,4,5,standard,,"Quick, clear replies from the team"
+51,Guido van Rossum,1685534603,45392.4,2023/07/19,43,40881.59,Female,New York,USA,5,9,standard,,Noticeable delay after every click
+52,Bjarne Dijkstra,1646016838,45069.5,05.09.2023,47,58980.24,M,los angeles,Turkey,1,5,standard,,The support team resolved my issue fast
+53,Margaret Hopper,1670118532,45578.3,2023-04-05,67,57504.36,Female,NEW YORK,Germany,1,0,standard,,Charts look professional out of the box
+54,Barbara Liskov,1652743905,44679.0,not-a-date,42,53263.06,female,Bostn,USA,2,7,standard,,Customer support was very helpful
+55,Jean Perlman,1683873650,45562.0,05.09.2023,19,48135.64,,SF,Germany,2,6,standard,,Support went above and beyond
+56,Guido Berners-Lee,1641538645,45165.9,2023-04-05,55,44097.94,Female,SF,Germany,2,9,standard,,"High quality output, very reliable"
+57,Alan Perlman,1693917953,45040.8,2023-11-30,58,48002.16,M,San Francisco,USA,1,4,standard,,Support answered all of my questions
+58,Leslie Berners-Lee,1696727274,44764.5,not-a-date,31,30357.46,F,San Francisco,France,1,7,standard,,Best customer service I have had
+59,John Johnson,1671515373,44968.6,05.09.2023,33,,MALE,SF,France,1,10,standard,,Cost is a real concern for our team
+60,Radia Stroustrup,1648825189,44739.8,2023-04-05,58,38519.14,F,Bostn,USA,1,3,standard,,Café service was <i>naïve</i> but okay
+61,Shafi Allen,1668383393,45539.1,05.09.2023,,,M,San Francisco,France,2,7,standard,,Response time is frustratingly poor
+62,Guido Berners-Lee,1653733036,45568.2,not-a-date,25,43319.2,F,LA,UK,5,0,standard,,Solid product with great data quality
+63,Margaret Thompson,1692962195,44747.6,2023-11-30,,61166.54,M,Boston,USA,2,8,standard,,"Good product, but the cost is prohibitive"
+64,Tim Turing,1649501821,45341.7,2023-11-30,999,,,San Francisco,USA,4,7,standard,,Great help from the support staff
+65,Radia Borg,1684169062,45564.0,2023-04-05,,33873.74,Female,SF,Turkey,4,10,standard,,"Quick, clear replies from the team"
+66,Edsger Berners-Lee,1682892437,45233.1,2023-11-30,47,35997.91,M,BOSTN,Germany,4,8,standard,,The subscription is overpriced
+67,Anita van Rossum,1668911792,45329.6,05.09.2023,,55584.13,MALE,boston,Germany,3,2,standard,,"High quality output, very reliable"
+68,Edsger McCarthy,1645020455,45186.5,2023-11-30,24,68045.39,M,LA,USA,4,5,standard,,"High quality output, very reliable"
+69,Katherine Torvalds,1697727249,45156.3,2023-04-05,57,42843.85,F,los angeles,UK,4,8,standard,,Café service was <i>naïve</i> but okay
+70,Ken Torvalds,1641404952,44781.4,2023/07/19,63,47121.2,MALE,new york,USA,1,1,standard,,Cheaper alternatives do the same job
+71,Alan Dijkstra,1651558799,45354.4,2023-04-05,40,,F,Boston,Turkey,4,7,standard,,Response time is frustratingly poor
+72,Jean Goldwasser,1676357149,45267.1,2023-04-05,,26433.2,female,BOSTN,USA,1,3,standard,,Very polished and stable in daily use
+73,John Hamilton,1674567237,45158.7,05.09.2023,67,64827.08,,BOSTN,USA,4,0,standard,,Support answered all of my questions
+74,Katherine van Rossum,1642394859,45566.2,2023/07/19,55,64043.06,Female,SF,France,1,6,standard,,"High quality output, very reliable"
+75,Grace Lamport,1683490188,44714.0,2023-11-30,,69054.29,female,san francisco,France,3,10,standard,,Pricing plans are confusing and pricey
+76,Grace Liskov,1692860157,45227.9,not-a-date,35,33958.52,Female,LA,France,3,2,standard,,Everything feels sluggish and delayed
+77,Alan Turing,1665740761,45431.7,2023-04-05,59,40270.84,F,los angeles,Turkey,4,9,standard,,"High quality output, very reliable"
+78,Alan Borg,1647941093,45411.0,05.09.2023,55,44408.84,F,Los Angeles,USA,1,3,standard,,The subscription is overpriced
+79,Alan Thompson,1645418469,44929.7,2023-11-30,58,64919.59,MALE,Boston,Germany,5,2,standard,,The outputs are publication ready
+80,Edsger Allen,1688564245,45538.0,05.09.2023,28,44677.72,MALE,LA,France,2,10,standard,,The support team resolved my issue fast
+81,Margaret Dijkstra,1651393394,44677.2,2023-04-05,-5,56418.86,M,LA,France,5,2,standard,,Budget is the only thing stopping us
+82,Bjarne Torvalds,1686385147,45319.6,not-a-date,,61430.97,,san francisco,Turkey,2,8,standard,,The results are accurate and trustworthy
+83,Guido Lamport,1676392427,45018.7,2023/07/19,49,92916.17,female,san francisco,USA,3,0,standard,,It takes forever to open a dataset
+84,Tim Borg,1701749271,45113.4,not-a-date,,37884.96,F, New York ,Turkey,3,0,standard,,Charts look professional out of the box
+85,Ken Dijkstra,1650229352,44638.3,not-a-date,42,,Male,san francisco,Turkey,4,9,standard,,Love the clean interface and quality
+86,Radia Hamilton,1661205114,44721.8,2023/07/19,,57247.79,MALE,LA,Turkey,1,1,standard,,Contact us: help@corp.com 🎉
+87,Bjarne Liskov,1685580403,45268.2,2023-11-30,,500000.0,M,new york,USA,4,7,standard,,A well built and thoughtful tool
+88,Margaret Johnson,1692769780,45181.9,05.09.2023,42,,Male,New York,France,5,5,standard,,Budget is the only thing stopping us
+89,Radia Knuth,1643934989,45391.1,2023-04-05,63,54040.98,M,Boston,Turkey,5,7,standard,,Slow rendering makes it hard to work
+90,Ken Berners-Lee,1649348576,45399.3,not-a-date,31,46983.52,MALE,San Francisco,Turkey,4,5,standard,,Customer support was very helpful
+91,Barbara McCarthy,1660709530,44921.2,2023-04-05,,65691.16,,LA,Germany,3,7,standard,,Freezes for a minute on startup
+92,Bjarne Berners-Lee,1683909258,45580.0,2023-04-05,41,59822.02,F,LA,Turkey,3,8,standard,,The results are accurate and trustworthy
+93,Jean Turing,1681602426,44753.4,not-a-date,57,75755.23,M,boston,Turkey,1,9,standard,,The app is painfully slow
+94,Shafi Lamport,1666965483,45513.5,2023-04-05,39,62678.02,F,san francisco,Germany,4,3,standard,,Queries take far too long to return
+95,Grace Thompson,1685813169,44947.4,2023-04-05,50,61905.66,F,Boston,USA,2,5,standard,,Best customer service I have had
+96,Linus Borg,1694928025,45583.0,2023/07/19,27,38863.07,F,new york,Germany,4,7,standard,,Long wait times when loading reports
+97,John Bartik,1653206539,45367.8,2023/07/19,23,41732.17,MALE,Los Angeles,USA,1,8,standard,,Very polished and stable in daily use
+98,Grace Berners-Lee,1654168798,45235.1,2023-11-30,39,39210.26,F,NEW YORK,Germany,5,8,standard,,It takes forever to open a dataset
+99,Jean Turing,1696375868,45463.8,2023-04-05,,39003.53,M,LA,Germany,2,9,standard,,Value for money is poor at this price point
+100,Guido Perlman,1671432031,44673.0,2023-04-05,,31876.77,,Bostn,Turkey,4,7,standard,,A well built and thoughtful tool
+101,John Johnson,1662410704,44841.7,2023-04-05,39,78176.95,F,Bostn,UK,2,1,standard,,Exports crawl when the file is large
+102,Ken Bartik,1689389309,44912.7,2023/07/19,58,20670.33,Female,Los Angeles,Turkey,4,4,standard,,We simply cannot justify the licence fee
+103,Frances Goldwasser,1660171449,45136.7,2023-04-05,,53155.61,MALE,NEW YORK,Germany,3,6,standard,,Love the clean interface and quality
+104,Leslie Borg,1692293491,45149.9,2023-11-30,,,F,NEW YORK,USA,4,5,standard,,Customer support was very helpful
+105,Ken Goldwasser,1675847028,45057.0,2023-11-30,67,34365.87,Male,boston,France,2,6,standard,,"Quick, clear replies from the team"
+106,Ada Torvalds,1663224312,45273.8,not-a-date,,50988.13,F,san francisco,USA,5,7,standard,,The onboarding help was outstanding
+107,Frances van Rossum,1650912259,45421.7,2023/07/19,,48451.51,M,los angeles,USA,2,0,standard,,Someone called me back the same day
+108,Alan Dijkstra,1675803441,44807.3,05.09.2023,45,32466.07,Female,Los Angeles,Turkey,3,2,standard,,Charts look professional out of the box
+109,Radia Perlman,1688300301,44807.3,not-a-date,41,56004.95,,Bostn,France,5,4,standard,,Accuracy has been excellent so far
+110,Edsger Perlman,1643818234,44887.6,2023-04-05,53,62551.48,M,Bostn,Germany,4,3,standard,,The support team resolved my issue fast
+111,Leslie Hamilton,1683806935,44832.8,2023-04-05,54,37096.2,MALE,boston,Turkey,1,10,standard,,Queries take far too long to return
+112,Donald Perlman,1662548399,44885.4,2023-04-05,29,38747.43,F,LA,UK,5,0,standard,,The app is painfully slow
+113,Radia Turing,1641617109,44898.4,2023-11-30,30,38004.11,F,boston,Germany,4,10,standard,,Response time is frustratingly poor
+114,Anita Berners-Lee,1689219507,44786.2,05.09.2023,48,62578.08,F,los angeles,UK,2,9,standard,,The results are accurate and trustworthy
+115,Tim van Rossum,1656800763,45046.7,05.09.2023,24,55289.97,M,Boston,USA,3,10,standard,,Very polished and stable in daily use
+116,Radia Johnson,1683858391,45516.1,05.09.2023,61,59574.08,M,los angeles,UK,2,2,standard,,Best customer service I have had
+117,Donald Hamilton,1686652173,45354.7,2023-04-05,57,35880.0,Female,Los Angeles,France,1,9,standard,,The results are accurate and trustworthy
+118,Leslie Borg,1648795935,45280.3,2023-11-30,51,46847.88,,new york,Turkey,1,7,standard,,Way too expensive for what it offers
+119,Ada Knuth,1679805012,44673.0,not-a-date,55,45994.17,M,San Francisco,USA,5,0,standard,,Queries take far too long to return
+120,Bjarne Torvalds,1700811585,44982.5,not-a-date,30,40610.68,MALE,new york,USA,3,1,standard,,GREAT!!!   too many   spaces   here
+121,Bjarne McCarthy,1666448012,45423.4,2023/07/19,27,53613.42,Female,boston,USA,3,3,standard,,Queries take far too long to return
+122,Donald Hopper,1647766263,45193.9,not-a-date,,,M, New York ,USA,4,7,standard,,Way too expensive for what it offers
+123,Jean Allen,1692839361,45272.5,05.09.2023,68,62947.68,female,Boston,USA,5,3,standard,,Queries take far too long to return
+124,Bjarne McCarthy,1674255748,44646.9,05.09.2023,,51551.5,MALE,san francisco,France,4,6,standard,,Beautifully designed and dependable
+125,Alan McCarthy,1668689517,45567.8,2023-11-30,,59415.07,Male,BOSTN,UK,3,3,standard,,It takes forever to open a dataset
+126,Guido Allen,1681456613,44639.5,2023-04-05,42,,female,san francisco,UK,4,3,standard,,GREAT!!!   too many   spaces   here
+127,Margaret Allen,1688224310,44804.5,2023/07/19,19,59281.93,,san francisco,Germany,4,7,standard,,Friendly and knowledgeable help desk
+128,Ken Knuth,1665872786,44912.9,2023-04-05,51,50231.31,female,San Francisco,USA,1,4,standard,,Friendly and knowledgeable help desk
+129,Tim Goldwasser,1689552351,45241.7,not-a-date,40,60824.5,Female,NEW YORK,France,2,2,standard,,Beautifully designed and dependable
+130,Alan Lovelace,1668670373,44737.5,2023/07/19,53,,F,San Francisco,USA,1,3,standard,,The results are accurate and trustworthy
+131,Ada Lamport,1695565257,45297.9,not-a-date,-5,70366.43,Male,new york,USA,5,2,standard,,GREAT!!!   too many   spaces   here
+132,Guido Borg,1678911854,44843.2,2023/07/19,35,53370.13,F,LA,USA,1,1,standard,,Everything feels sluggish and delayed
+133,Ken Bartik,1698571941,45573.8,2023-11-30,49,50180.47,M, New York ,UK,5,7,standard,,Very polished and stable in daily use
+134,Ken Lovelace,1654897345,45187.0,not-a-date,62,,F,Boston,USA,5,3,standard,,Customer support was very helpful
+135,Linus Turing,1647550782,45037.1,2023-04-05,40,80578.21,M,los angeles,Turkey,3,0,standard,,"Rock solid, never crashed on me"
+136,Guido Hopper,1692814477,45218.6,2023/07/19,,86523.3,,new york,Germany,2,6,standard,,Support went above and beyond
+137,Grace Liskov,1669917745,45048.8,2023-11-30,42,67237.02,MALE,new york,USA,1,5,standard,,Noticeable delay after every click
+138,John Hamilton,1679378814,45121.1,not-a-date,-5,,Male,NEW YORK,Germany,3,4,standard,,Cheaper alternatives do the same job
+139,Shafi Allen,1682379142,44795.5,2023-04-05,36,54894.0,Male,Boston,USA,4,5,standard,,GREAT!!!   too many   spaces   here
+140,Donald Goldwasser,1662079683,44777.6,not-a-date,,38098.72,M,Boston,Turkey,5,3,standard,,Charts look professional out of the box
+141,John Lovelace,1689797662,45061.6,2023/07/19,44,33503.74,Female,san francisco,Germany,1,6,standard,,Excellent service from your engineers
+142,Grace Borg,1681121861,45079.2,not-a-date,34,44154.07,MALE,Los Angeles,USA,3,8,standard,,The results are accurate and trustworthy
+143,Ken Stroustrup,1648105018,44610.5,05.09.2023,61,37333.13,female,Los Angeles,UK,4,5,standard,,The price is high compared to rivals
+144,Radia Stroustrup,1702772099,45561.7,2023-04-05,,39444.93,Male,boston,Germany,3,7,standard,,The outputs are publication ready
+145,Katherine Lovelace,1697982705,44943.1,2023-04-05,49,47684.13,,San Francisco,UK,5,2,standard,,Queries take far too long to return
+146,Bjarne van Rossum,1642954260,45337.4,2023/07/19,48,39582.26,Female,los angeles,Turkey,4,0,standard,,Exports crawl when the file is large
+147,Katherine Berners-Lee,1686005210,45462.6,2023-11-30,64,57696.03,M,los angeles,Turkey,5,6,standard,,Everything feels sluggish and delayed
+148,Frances Bartik,1646682808,45272.1,05.09.2023,,34281.08,F, New York ,Germany,1,2,standard,,"Good product, but the cost is prohibitive"
+149,Barbara McCarthy,1652193355,45089.6,2023/07/19,43,37974.13,Male,boston,Turkey,5,0,standard,,Best customer service I have had
+150,Shafi Stroustrup,1688652047,45439.9,not-a-date,31,44874.98,Male,new york,USA,2,4,standard,,Customer support was very helpful
+151,Jean Johnson,1658972920,45375.1,05.09.2023,37,28351.11,M,san francisco,Turkey,5,3,standard,,We simply cannot justify the licence fee
+152,Linus Hopper,1670460682,45465.3,2023-04-05,60,41651.26,female, New York ,France,5,10,standard,,"High quality output, very reliable"
+153,Radia Perlman,1679430834,44867.3,2023-11-30,32,35271.74,F,NEW YORK,Turkey,1,4,standard,,The results are accurate and trustworthy
+154,Guido Goldwasser,1650536176,45177.4,05.09.2023,34,44118.73,,BOSTN,Turkey,1,10,standard,,Noticeable delay after every click
+155,Grace Borg,1683598627,45264.1,05.09.2023,36,32244.88,F,san francisco,Turkey,2,6,standard,,Far too costly for a small department
+156,Ken Turing,1644078377,44699.6,not-a-date,37,53486.78,M,new york,USA,4,7,standard,,Freezes for a minute on startup
+157,Linus Berners-Lee,1646526348,44971.8,2023/07/19,63,,M,BOSTN,Germany,2,6,standard,,Far too costly for a small department
+158,Anita Lovelace,1641536269,45295.6,2023-04-05,32,80947.94,MALE,San Francisco,USA,4,1,standard,,The renewal quote was shockingly high
+159,Edsger Dijkstra,1645586225,45130.5,2023-04-05,25,57973.32,Male,Bostn,France,2,10,standard,,Response time is frustratingly poor
+160,Jean van Rossum,1664586357,45563.2,05.09.2023,47,46460.13,Male, New York ,Germany,1,3,standard,,Response time is frustratingly poor
+161,Margaret Goldwasser,1666891542,44712.7,not-a-date,,57624.29,F,Los Angeles,USA,3,5,standard,,Café service was <i>naïve</i> but okay
+162,Grace Lovelace,1680412497,44667.5,05.09.2023,55,65859.81,female,New York,USA,4,8,standard,,Response time is frustratingly poor
+163,Grace Perlman,1646298247,45111.3,2023/07/19,68,34462.0,,Los Angeles,France,4,9,standard,,Someone called me back the same day
+164,Anita Allen,1681853251,44655.0,2023/07/19,65,64362.59,F,New York,USA,1,2,standard,,We simply cannot justify the licence fee
+165,Ada Thompson,1695159290,45029.3,2023-11-30,65,70263.05,F,Boston,USA,4,7,standard,,Charts look professional out of the box
+166,Jean Johnson,1656323161,45340.8,2023-04-05,55,70711.59,M,SF,USA,2,0,standard,,Customer support was very helpful
+167,Bjarne Hamilton,1662590967,44848.3,05.09.2023,28,63898.0,F,SF,USA,5,5,standard,,Charts look professional out of the box
+168,Guido Hopper,1699849085,45065.1,05.09.2023,22,,F,boston,USA,5,7,standard,,Value for money is poor at this price point
+169,Donald McCarthy,1692030297,45396.0,2023/07/19,55,52669.65,M,BOSTN,USA,2,8,standard,,"Good product, but the cost is prohibitive"
+170,Katherine Knuth,1676550448,45583.1,not-a-date,-5,66360.92,Female,New York,USA,3,1,standard,,Someone called me back the same day
+171,Edsger van Rossum,1646016988,45191.9,2023-04-05,52,,MALE,LA,USA,2,4,standard,,Pricing plans are confusing and pricey
+172,Donald Dijkstra,1693335884,45370.1,2023-04-05,44,,,new york,USA,4,7,standard,,They fixed my problem within an hour
+173,Radia Allen,1643701687,44815.0,05.09.2023,41,23428.38,Male,new york,UK,3,6,standard,,Excellent service from your engineers
+174,John Hamilton,1647352105,45062.0,2023/07/19,30,58698.9,F,New York,USA,2,2,standard,,Budget is the only thing stopping us
+175,Anita Dijkstra,1647167781,45505.1,05.09.2023,59,,F,New York,Turkey,1,2,standard,,Response time is frustratingly poor
+176,Barbara Berners-Lee,1659775921,45046.0,2023/07/19,20,79414.77,M,los angeles,UK,3,7,standard,,The attention to detail really shows
+177,John Lovelace,1666664211,45381.9,05.09.2023,24,33192.74,Female,Los Angeles,Turkey,3,9,standard,,Accuracy has been excellent so far
+178,Tim Turing,1695263043,45591.5,2023-11-30,20,62457.44,M,san francisco,UK,2,1,standard,,Excellent service from your engineers
+179,Barbara Liskov,1656869877,45192.5,05.09.2023,53,70594.46,M,San Francisco,France,5,9,standard,,Slow rendering makes it hard to work
+180,Margaret Allen,1655679219,44619.9,not-a-date,,,M,boston,UK,2,5,standard,,Speed is the weakest part of the product
+181,Guido Bartik,1647775354,44936.6,05.09.2023,56,68967.86,,NEW YORK,Turkey,4,10,standard,,Contact us: help@corp.com 🎉
+182,Barbara van Rossum,1661585758,45334.0,05.09.2023,,27525.53,Male,NEW YORK,USA,5,6,standard,,Great help from the support staff
+183,Linus Thompson,1652261933,45236.2,2023-04-05,58,,M,Bostn,USA,3,3,standard,,Cost is a real concern for our team
+184,Barbara Stroustrup,1674085372,45481.8,05.09.2023,25,62687.37,MALE,new york,Turkey,5,10,standard,,Café service was <i>naïve</i> but okay
+185,Barbara Hopper,1677706852,45541.8,2023-04-05,21,51507.09,M,los angeles,Turkey,1,6,standard,,Performance lags badly on big files
+186,John McCarthy,1658796817,45260.6,05.09.2023,29,59038.33,female,new york,USA,4,9,standard,,Speed is the weakest part of the product
+187,Barbara Perlman,1646493838,45073.6,2023-04-05,46,,F,san francisco,Turkey,4,7,standard,,Visit <b>https://example.com</b> for more 😀
+188,Alan Berners-Lee,1670505680,45065.1,2023/07/19,43,34713.33,F,los angeles,USA,2,10,standard,,The support team resolved my issue fast
+189,Bjarne McCarthy,1687103548,45466.9,not-a-date,53,35897.09,female,Bostn,Germany,1,6,standard,,The price is high compared to rivals
+190,Anita Liskov,1652213438,45572.2,2023/07/19,,41819.57,,New York,Turkey,1,10,standard,,Value for money is poor at this price point
+191,Guido McCarthy,1667661242,45152.1,05.09.2023,59,,Female,SF,USA,5,9,standard,,Solid product with great data quality
+192,Katherine Bartik,1693309559,44701.0,05.09.2023,,84938.55,M,BOSTN,Germany,4,10,standard,,"High quality output, very reliable"
+193,Ken Hamilton,1644303061,45345.7,05.09.2023,21,,M,New York,France,3,4,standard,,A well built and thoughtful tool
+194,Anita Thompson,1659075668,45328.8,2023-11-30,62,68144.03,F, New York ,Turkey,2,6,standard,,Support went above and beyond
+195,Leslie Bartik,1642937878,44773.7,2023/07/19,,73611.17,M, New York ,USA,4,0,standard,,Accuracy has been excellent so far
+196,Ada Hamilton,1665991021,45088.8,not-a-date,42,61451.62,Male,SF,Turkey,5,8,standard,,Best customer service I have had
+197,Margaret Hamilton,1686474558,44806.7,not-a-date,35,45232.13,M,SF,USA,4,2,standard,,They fixed my problem within an hour
+198,Tim Stroustrup,1701090045,44976.5,05.09.2023,33,57849.37,Female,Boston,UK,4,4,standard,,Speed is the weakest part of the product
+199,Ken Berners-Lee,1683984785,44925.1,05.09.2023,51,41834.47,,LA,Germany,2,2,standard,,A well built and thoughtful tool
+200,Shafi Perlman,1658405002,45506.9,not-a-date,57,45205.52,MALE,San Francisco,USA,5,9,standard,,The app is painfully slow
+201,Barbara McCarthy,1653151021,44893.8,not-a-date,,16761.44,Male,San Francisco,Germany,5,2,standard,,Exports crawl when the file is large
+202,Ken Torvalds,1658481034,45185.6,not-a-date,41,57414.49,F,Bostn,USA,5,9,standard,,Someone called me back the same day
+203,Edsger Knuth,1663991386,45009.2,2023-11-30,51,42704.97,Female,NEW YORK,France,2,1,standard,,The subscription is overpriced
+204,Barbara Bartik,1692298835,44758.4,2023-04-05,30,500000.0,Male,los angeles,Turkey,4,6,standard,,Charts look professional out of the box
+205,Donald Lovelace,1686410999,44604.1,2023/07/19,,50235.42,female,San Francisco,France,3,2,standard,,The outputs are publication ready
+206,Anita Lamport,1681016907,45124.1,not-a-date,38,53807.2,Male,boston,Turkey,3,3,standard,,Far too costly for a small department
+207,Alan van Rossum,1699819081,45240.3,2023-11-30,65,69611.11,M,los angeles,USA,1,10,standard,,Contact us: help@corp.com 🎉
+208,Edsger Knuth,1687648747,45285.7,2023-04-05,45,54440.23,,BOSTN,USA,5,4,standard,,Way too expensive for what it offers
+209,Donald Berners-Lee,1696796141,45123.1,2023/07/19,,57451.61,M,San Francisco,Turkey,3,2,standard,,Response time is frustratingly poor
+210,Jean Goldwasser,1651004117,45549.4,2023-11-30,32,-9999.0,F,San Francisco,USA,3,10,standard,,Value for money is poor at this price point
+211,Ken Stroustrup,1690557793,44715.9,2023-04-05,37,59526.7,M,SF,USA,2,5,standard,,Freezes for a minute on startup
+212,Guido Borg,1659237609,45435.7,not-a-date,36,57454.67,MALE,LA,USA,1,2,standard,,Support went above and beyond
+213,Ada Dijkstra,1673414126,45520.4,2023-04-05,56,47874.35,MALE,Bostn,USA,1,4,standard,,Cost is a real concern for our team
+214,Ken Lamport,1676100059,45288.2,2023-11-30,,43457.5,F,BOSTN,UK,4,5,standard,,Customer support was very helpful
+215,Barbara Hopper,1691422813,45091.6,2023/07/19,,46558.79,M,Boston,USA,5,3,standard,,The results are accurate and trustworthy
+216,Shafi Borg,1662205730,44718.7,not-a-date,24,,M,new york,Turkey,4,0,standard,,Very polished and stable in daily use
+217,Alan Hamilton,1697656384,45054.5,2023-11-30,58,31784.45,,San Francisco,France,4,1,standard,,The price is high compared to rivals
+218,Leslie Torvalds,1688112068,44706.3,2023/07/19,40,43651.35,Female,NEW YORK,Turkey,1,4,standard,,Budget is the only thing stopping us
+219,Jean Johnson,1692812985,45491.8,not-a-date,44,56673.34,Male,Bostn,USA,5,0,standard,,Everything feels sluggish and delayed
+220,Katherine van Rossum,1685120741,45200.5,05.09.2023,51,28636.32,MALE,BOSTN,UK,3,6,standard,,A well built and thoughtful tool
+221,Ken McCarthy,1683447145,44817.3,2023/07/19,27,44301.4,F,LA,France,2,10,standard,,Friendly and knowledgeable help desk
+222,Jean Bartik,1685767364,45310.1,2023-11-30,59,28298.92,F,SF,Turkey,1,8,standard,,Queries take far too long to return
+223,Alan Perlman,1654685468,45353.6,2023-04-05,22,52010.33,M,SF,Turkey,1,9,standard,,Way too expensive for what it offers
+224,Alan van Rossum,1667003552,45016.6,05.09.2023,43,43114.04,M,New York,Germany,2,9,standard,,Noticeable delay after every click
+225,Radia Borg,1652902050,45583.5,2023-04-05,64,32468.84,Male,NEW YORK,USA,4,0,standard,,Solid product with great data quality
+226,Edsger Turing,1651310059,45528.6,2023-11-30,27,46110.09,,san francisco,Germany,4,9,standard,,Beautifully designed and dependable
+227,John van Rossum,1647165561,44949.4,2023/07/19,,54275.41,M,boston,France,3,3,standard,,The support team resolved my issue fast
+228,Frances Allen,1657358163,45558.9,05.09.2023,60,57157.31,MALE,san francisco,USA,4,4,standard,,Accuracy has been excellent so far
+229,Ken Lamport,1646521309,45548.2,2023/07/19,68,34699.97,M,LA,USA,2,10,standard,,Customer support was very helpful
+230,Bjarne Hopper,1691118194,45286.0,2023-04-05,25,51049.49,Female,San Francisco,France,1,1,standard,,Slow rendering makes it hard to work
+231,Guido Stroustrup,1662228729,44616.9,2023-04-05,,66350.73,M,LA,USA,5,0,standard,,Way too expensive for what it offers
+232,Anita van Rossum,1667510801,45422.1,2023-04-05,25,,Female,NEW YORK,UK,2,6,standard,,"Good product, but the cost is prohibitive"
+233,Jean Allen,1667441575,45137.2,2023-04-05,62,,F, New York ,France,2,6,standard,,Someone called me back the same day
+234,Alan McCarthy,1671950183,45244.7,2023-04-05,58,54140.39,F,LA,USA,3,1,standard,,Performance lags badly on big files
+235,Ken Goldwasser,1671237539,44928.3,05.09.2023,40,48145.71,,los angeles,France,3,6,standard,,Noticeable delay after every click
+236,Ken Goldwasser,1672056428,45045.4,05.09.2023,33,46292.18,Female,Los Angeles,USA,2,10,standard,,The app is painfully slow
+237,Leslie Lovelace,1695530708,45181.9,not-a-date,,49826.94,female,New York,Germany,5,8,standard,,We simply cannot justify the licence fee
+238,Radia Dijkstra,1672180765,45101.1,2023-04-05,42,31057.27,MALE,boston,USA,2,9,standard,,"Rock solid, never crashed on me"
+239,Linus Turing,1655679902,45361.5,2023/07/19,29,24138.13,F,Boston,France,2,0,standard,,Queries take far too long to return
+240,Ken Johnson,1688222140,45568.4,05.09.2023,42,,F,los angeles,USA,4,10,standard,,Queries take far too long to return
+241,Linus Goldwasser,1694189541,45082.1,2023-11-30,,62496.23,M,Los Angeles,USA,4,2,standard,,Charts look professional out of the box
+242,Katherine Hamilton,1668819453,45411.2,2023-04-05,36,50179.95,Female,LA,Turkey,4,3,standard,,Long wait times when loading reports
+243,Jean Dijkstra,1644747391,44766.3,2023/07/19,20,,MALE,los angeles,USA,3,1,standard,,Slow rendering makes it hard to work
+244,Jean Liskov,1682818231,45259.6,05.09.2023,49,48038.72,,San Francisco,France,4,9,standard,,Freezes for a minute on startup
+245,Frances Turing,1699900182,45383.9,2023-11-30,-5,61461.23,F,new york,Turkey,2,9,standard,,Pricing plans are confusing and pricey
+246,Margaret Goldwasser,1693981378,45368.7,05.09.2023,52,33860.02,F,BOSTN,USA,3,7,standard,,Budget is the only thing stopping us
+247,Guido Knuth,1687150444,45404.3,not-a-date,53,-9999.0,M,new york,USA,4,10,standard,,Long wait times when loading reports
+248,Donald Stroustrup,1678046335,45383.8,not-a-date,,52850.36,Male,boston,Turkey,3,4,standard,,Friendly and knowledgeable help desk
+249,Guido Thompson,1694739584,45150.6,2023-04-05,27,30042.77,Male,BOSTN,USA,1,2,standard,,Best customer service I have had
+250,Guido van Rossum,1682197733,45256.2,05.09.2023,23,,M,san francisco,USA,4,7,standard,,A well built and thoughtful tool
+251,Alan Torvalds,1657051440,45255.0,2023/07/19,52,55796.98,F,Boston,Turkey,3,10,standard,,Pricing plans are confusing and pricey
+252,Radia McCarthy,1702400412,45182.9,05.09.2023,52,,F, New York ,UK,4,6,standard,,Very polished and stable in daily use
+253,Tim McCarthy,1695564594,45393.4,05.09.2023,51,38329.43,,BOSTN,Turkey,2,5,standard,,We simply cannot justify the licence fee
+254,Margaret Hamilton,1694693122,44915.7,05.09.2023,56,51727.75,M,San Francisco,Germany,2,4,standard,,"Rock solid, never crashed on me"
+255,Barbara Knuth,1674482478,45337.1,2023/07/19,40,57655.33,female,SF,Germany,2,3,standard,,Far too costly for a small department
+256,Shafi Allen,1641439707,45364.2,2023-11-30,41,,M,SF,Turkey,3,9,standard,,Everything feels sluggish and delayed
+257,Jean Dijkstra,1644629022,45125.7,not-a-date,55,85226.15,Female,Los Angeles,USA,5,5,standard,,Support went above and beyond
+258,Ada Knuth,1666458182,45181.0,05.09.2023,48,48731.66,M,los angeles,Germany,2,8,standard,,"Rock solid, never crashed on me"
+259,Guido Berners-Lee,1671243110,44779.9,2023/07/19,58,41686.31,female,SF,USA,3,3,standard,,Support answered all of my questions
+260,Leslie McCarthy,1689351185,44915.7,not-a-date,66,500000.0,F,Boston,USA,4,1,standard,,Very polished and stable in daily use
+261,John Berners-Lee,1664090063,44619.8,2023-04-05,35,72383.02,M,SF,UK,5,9,standard,,The app is painfully slow
+262,Guido Allen,1660223471,45063.8,2023/07/19,,66097.39,,LA,France,4,10,standard,,It takes forever to open a dataset
+263,Anita Torvalds,1691185617,45186.9,not-a-date,33,48959.2,MALE,NEW YORK,USA,1,2,standard,,Café service was <i>naïve</i> but okay
+264,Shafi McCarthy,1644607364,44626.4,not-a-date,66,,F,new york,Germany,5,2,standard,,Slow rendering makes it hard to work
+265,Barbara Lovelace,1643354410,45263.5,05.09.2023,43,50735.96,Female,Bostn,Germany,5,7,standard,,Budget is the only thing stopping us
+266,Bjarne Lamport,1683930545,45239.5,05.09.2023,,35817.68,M,Bostn,UK,1,7,standard,,Noticeable delay after every click
+267,Shafi Perlman,1641608078,45365.9,05.09.2023,999,500000.0,female,san francisco,USA,5,5,standard,,They fixed my problem within an hour
+268,Guido Hamilton,1658643507,44679.2,2023/07/19,46,66029.23,F,Boston,Germany,4,3,standard,,Response time is frustratingly poor
+269,Alan McCarthy,1642480378,44785.9,2023-04-05,26,,F,Boston,USA,4,0,standard,,Cost is a real concern for our team
+270,Linus Borg,1687765702,45391.4,05.09.2023,50,72742.6,F,SF,USA,1,4,standard,,Long wait times when loading reports
+271,Anita Hamilton,1690495973,45594.5,2023/07/19,30,-9999.0,,San Francisco,USA,5,10,standard,,"High quality output, very reliable"
+272,John Lamport,1649191978,44853.3,05.09.2023,38,66705.86,female,boston,USA,2,1,standard,,Freezes for a minute on startup
+273,Jean Goldwasser,1687193380,45196.2,05.09.2023,19,39024.5,F, New York ,USA,4,1,standard,,Slow rendering makes it hard to work
+274,Margaret Thompson,1678465463,45388.6,05.09.2023,60,44359.63,Female,San Francisco,UK,1,6,standard,,Café service was <i>naïve</i> but okay
+275,John Torvalds,1662717055,45332.4,05.09.2023,21,34510.86,Male,new york,USA,4,4,standard,,Best customer service I have had
+276,Linus Allen,1657019894,44920.7,2023-04-05,,,MALE, New York ,Turkey,5,2,standard,,"Quick, clear replies from the team"
+277,Alan Knuth,1648179550,45085.4,2023-04-05,39,49568.75,M,los angeles,Turkey,4,8,standard,,They fixed my problem within an hour
+278,Grace Borg,1694750738,45238.9,05.09.2023,999,48227.33,MALE,SF,France,1,9,standard,,Customer support was very helpful
+279,Donald Knuth,1676307348,45256.9,2023-11-30,38,58573.58,Male,Los Angeles,Turkey,1,10,standard,,Visit <b>https://example.com</b> for more 😀
+280,Guido Lamport,1663645305,45257.5,2023-11-30,61,50338.0,,boston,France,5,5,standard,,Someone called me back the same day
+281,Tim Torvalds,1671355483,45047.5,not-a-date,46,42400.84,M,San Francisco,USA,3,9,standard,,Excellent service from your engineers
+282,Ada Berners-Lee,1702675767,45153.7,2023-11-30,38,47978.27,Male,new york,USA,4,5,standard,,Value for money is poor at this price point
+283,Grace Thompson,1694206099,45082.5,not-a-date,56,54465.96,F,los angeles,Germany,1,9,standard,,Performance lags badly on big files
+284,Katherine Hamilton,1691171065,45252.8,2023-11-30,68,45892.47,M,LA,Turkey,1,4,standard,,"High quality output, very reliable"
+285,Anita Allen,1679599899,45104.7,2023/07/19,28,52881.26,MALE,Boston,Turkey,2,2,standard,,"Good product, but the cost is prohibitive"
+286,Bjarne Dijkstra,1692134363,44734.9,2023-11-30,66,56748.86,female,Bostn,Turkey,5,3,standard,,The support team resolved my issue fast
+287,Frances Lovelace,1692647637,44904.8,05.09.2023,,44567.08,Female,los angeles,USA,4,0,standard,,GREAT!!!   too many   spaces   here
+288,Edsger Perlman,1641916825,44943.3,2023-04-05,28,38120.72,F,Bostn,Turkey,1,5,standard,,Everything feels sluggish and delayed
+289,Ada van Rossum,1680119999,45506.0,2023-11-30,,51063.12,,Boston,USA,1,4,standard,,Noticeable delay after every click
+290,Linus Johnson,1642275524,44892.5,not-a-date,22,500000.0,female,BOSTN,USA,3,7,standard,,Noticeable delay after every click
+291,Guido Liskov,1642228139,44946.8,05.09.2023,,63206.14,M,LA,Germany,2,8,standard,,Cost is a real concern for our team
+292,Ken van Rossum,1685081144,44737.3,not-a-date,43,53522.27,female,BOSTN,UK,5,2,standard,,Customer support was very helpful
+293,Edsger Perlman,1687201806,45305.1,2023-11-30,40,54198.78,Male,BOSTN,USA,5,2,standard,,Beautifully designed and dependable
+294,Ada Thompson,1700059851,45572.9,not-a-date,65,59892.49,F,Bostn,Germany,2,3,standard,,The support team resolved my issue fast
+295,Ada Torvalds,1646328705,45288.1,not-a-date,,35730.82,Male,Los Angeles,Turkey,3,2,standard,,Cost is a real concern for our team
+296,Tim Stroustrup,1655930560,45342.4,2023/07/19,29,39281.06,female,new york,USA,4,9,standard,,The outputs are publication ready
+297,Guido Allen,1704019760,45342.5,2023-11-30,48,55365.71,M,Los Angeles,USA,4,7,standard,,The attention to detail really shows
+298,Alan Knuth,1660535916,45039.6,05.09.2023,44,31751.21,,Bostn,USA,4,4,standard,,Pricing plans are confusing and pricey
+299,John Dijkstra,1667373460,45013.6,not-a-date,28,29074.79,M,NEW YORK,Turkey,5,3,standard,,The renewal quote was shockingly high
+300,Anita Torvalds,1646720025,45123.8,not-a-date,63,59179.36,Male,BOSTN,Turkey,1,2,standard,,"High quality output, very reliable"
+301,Anita Perlman,1683035739,44780.7,2023/07/19,28,62230.1,female,New York,Germany,1,7,standard,,The onboarding help was outstanding
+302,Shafi Borg,1668519992,45041.9,2023-11-30,,73344.25,M, New York ,Germany,5,10,standard,,The outputs are publication ready
+303,Grace Turing,1648302526,45017.0,2023/07/19,22,65504.2,Male,LA,Germany,5,10,standard,,The app is painfully slow
+304,Guido Hopper,1691893380,45027.3,2023-11-30,42,34323.53,F,Boston,Turkey,2,1,standard,,Freezes for a minute on startup
+305,Grace Goldwasser,1689586992,45288.7,05.09.2023,52,46498.9,MALE,los angeles,France,3,8,standard,,They fixed my problem within an hour
+306,Frances Hamilton,1688547673,44890.5,2023/07/19,,47328.23,M,new york,USA,4,10,standard,,Great help from the support staff
+307,Donald Perlman,1658068870,45390.2,05.09.2023,58,,,Los Angeles,France,1,1,standard,,The renewal quote was shockingly high
+308,Ken Goldwasser,1702477861,45074.5,2023-04-05,,68627.53,Male,Bostn,USA,4,8,standard,,They fixed my problem within an hour
+309,Donald Bartik,1686997876,44931.7,05.09.2023,45,44646.79,F,NEW YORK,Germany,1,5,standard,,Support went above and beyond
+310,Radia Thompson,1688631757,44631.6,not-a-date,,74952.44,F,Bostn,UK,3,7,standard,,"Rock solid, never crashed on me"
+311,Shafi Lamport,1651335184,44790.2,not-a-date,30,61802.56,F,san francisco,France,2,1,standard,,Support answered all of my questions
+312,Alan Allen,1699505747,44687.1,not-a-date,48,,M,new york,Germany,1,9,standard,,Everything feels sluggish and delayed
+313,Edsger Liskov,1659358660,44714.5,2023-11-30,39,49807.99,F, New York ,France,5,5,standard,,Someone called me back the same day
+314,Ken McCarthy,1670767889,44650.7,2023-04-05,,64968.46,Female,LA,USA,1,6,standard,,Great help from the support staff
+315,Ken Knuth,1688837020,45358.4,2023-11-30,,36226.44,F,san francisco,Turkey,5,2,standard,,The price is high compared to rivals
+316,Margaret Hamilton,1650640198,45461.1,2023-11-30,48,35314.42,,boston,Turkey,2,10,standard,,The renewal quote was shockingly high
+317,Frances Bartik,1649544466,45107.9,not-a-date,20,42072.25,F,boston,USA,3,8,standard,,They fixed my problem within an hour
+318,Grace Thompson,1654969825,45413.9,2023-11-30,,65407.44,MALE,san francisco,Turkey,5,5,standard,,Very polished and stable in daily use
+319,Anita Liskov,1661667127,45555.9,2023-04-05,,,F,LA,Turkey,3,7,standard,,Performance lags badly on big files
+320,Edsger Dijkstra,1671393798,45131.3,not-a-date,,,Female, New York ,UK,3,4,standard,,The price is high compared to rivals
+321,Alan Torvalds,1701465366,45148.9,2023-04-05,41,38294.23,M,San Francisco,France,1,4,standard,,Excellent service from your engineers
+322,Bjarne McCarthy,1655169670,45262.5,not-a-date,56,40443.67,Male, New York ,Turkey,3,6,standard,,Pricing plans are confusing and pricey
+323,Bjarne Dijkstra,1646676867,44737.2,not-a-date,61,54402.55,Female,san francisco,Turkey,5,2,standard,,It takes forever to open a dataset
+324,Jean Goldwasser,1697823246,45330.9,2023-11-30,47,53162.92,F,BOSTN,France,1,0,standard,,Accuracy has been excellent so far
+325,Tim Borg,1675687097,44678.2,2023-11-30,56,73271.92,, New York ,Turkey,1,10,standard,,The attention to detail really shows
+326,Ken Stroustrup,1664678893,45560.6,05.09.2023,53,63705.32,F,NEW YORK,USA,5,4,standard,,Café service was <i>naïve</i> but okay
+327,Shafi Hopper,1649506035,45105.6,05.09.2023,56,,F,NEW YORK,Germany,3,4,standard,,Customer support was very helpful
+328,Barbara Berners-Lee,1693509745,45300.8,not-a-date,,41637.46,Male,san francisco,USA,3,1,standard,,The renewal quote was shockingly high
+329,Barbara Knuth,1679767842,45334.4,05.09.2023,28,39406.03,M,LA,Germany,1,0,standard,,Speed is the weakest part of the product
+330,Guido van Rossum,1672844367,44862.6,2023-11-30,38,59668.93,MALE,New York,Germany,4,6,standard,,Freezes for a minute on startup
+331,Tim Thompson,1659136478,44867.1,2023-04-05,21,27621.4,F,LA,Turkey,4,10,standard,,"Quick, clear replies from the team"
+332,Ken McCarthy,1641705076,45272.8,2023-04-05,68,23483.85,M,BOSTN,USA,5,1,standard,,Noticeable delay after every click
+333,Donald Allen,1683816217,44721.8,2023-04-05,37,58515.02,F,SF,USA,4,10,standard,,Charts look professional out of the box
+334,Tim Stroustrup,1687449397,45503.4,05.09.2023,35,52977.42,,NEW YORK,USA,3,0,standard,,Long wait times when loading reports
+335,Frances van Rossum,1652970251,45245.5,2023-04-05,22,50512.42,Male,Los Angeles,Turkey,2,9,standard,,Very polished and stable in daily use
+336,Anita Lovelace,1701159128,45097.7,2023-04-05,25,68098.68,M,LA,Turkey,3,2,standard,,The subscription is overpriced
+337,Margaret Lovelace,1666793449,45554.2,not-a-date,51,,F,los angeles,France,3,10,standard,,Excellent service from your engineers
+338,Radia Knuth,1652847853,45154.5,not-a-date,,65737.12,female,Boston,Turkey,1,10,standard,,Visit <b>https://example.com</b> for more 😀
+339,Shafi van Rossum,1645222563,45392.7,05.09.2023,59,58265.9,Female,Los Angeles,Turkey,1,0,standard,,Support went above and beyond
+340,Leslie Borg,1686500232,45470.2,2023-11-30,65,59568.65,Male,San Francisco,UK,1,0,standard,,Customer support was very helpful
+341,Radia Johnson,1671609229,45211.2,2023-11-30,,,F,SF,USA,1,7,standard,,Freezes for a minute on startup
+342,Ken Johnson,1686903594,45176.0,2023/07/19,46,44434.72,M,SF,UK,1,9,standard,,Long wait times when loading reports
+343,Edsger Johnson,1694081820,45447.4,2023-11-30,28,45836.41,,san francisco,USA,1,7,standard,,Café service was <i>naïve</i> but okay
+344,Shafi Dijkstra,1654830378,44743.1,05.09.2023,,58569.56,Female,BOSTN,UK,2,9,standard,,Visit <b>https://example.com</b> for more 😀
+345,Margaret Knuth,1648881016,45586.6,2023-04-05,,,M,SF,UK,4,10,standard,,Cheaper alternatives do the same job
+346,Alan Torvalds,1660125556,44809.6,05.09.2023,28,33217.27,M,los angeles,Turkey,1,1,standard,,Visit <b>https://example.com</b> for more 😀
+347,Bjarne Knuth,1691131343,45276.9,05.09.2023,20,61916.25,female,san francisco,USA,3,3,standard,,Value for money is poor at this price point
+348,Alan Stroustrup,1650722044,44816.2,2023-11-30,31,56731.81,Female,NEW YORK,Turkey,3,2,standard,,Pricing plans are confusing and pricey
+349,Anita Borg,1669061726,44771.2,05.09.2023,41,68054.86,female,Boston,USA,5,2,standard,,The attention to detail really shows
+350,Anita Berners-Lee,1641968537,45330.0,2023/07/19,52,68507.4,female,boston,Turkey,5,3,standard,,Long wait times when loading reports
+351,Shafi Johnson,1671358026,45095.3,2023-04-05,45,26771.17,M,San Francisco,Turkey,2,2,standard,,Speed is the weakest part of the product
+352,Jean Bartik,1642633560,45576.4,not-a-date,24,56705.52,,SF,Turkey,2,5,standard,,Friendly and knowledgeable help desk
+353,Frances McCarthy,1679598189,45394.5,2023-04-05,59,45286.72,M,San Francisco,USA,5,10,standard,,The attention to detail really shows
+354,John Hopper,1678627046,45309.3,2023/07/19,42,34807.73,Male,boston,UK,5,1,standard,,Customer support was very helpful
+355,Bjarne Berners-Lee,1644649948,44663.4,05.09.2023,56,52901.15,Female,Bostn,USA,4,8,standard,,The attention to detail really shows
+356,Guido Liskov,1660347563,45558.3,2023-04-05,62,,F,NEW YORK,Germany,1,2,standard,,Support went above and beyond
+357,Anita Lovelace,1660558561,44789.1,2023-04-05,52,70389.61,female,SF,France,4,9,standard,,The results are accurate and trustworthy
+358,Anita Borg,1661401820,45167.3,05.09.2023,39,48441.03,Male,san francisco,Germany,2,7,standard,,Someone called me back the same day
+359,Radia Liskov,1652763366,45439.3,2023/07/19,22,43295.94,Male, New York ,USA,1,5,standard,,Friendly and knowledgeable help desk
+360,Linus Dijkstra,1666021097,45048.4,2023/07/19,30,54473.91,F,new york,USA,4,7,standard,,Freezes for a minute on startup
+361,Radia Bartik,1685749278,44747.1,2023-11-30,28,34894.73,,boston,USA,4,0,standard,,Freezes for a minute on startup
+362,Grace Thompson,1644688444,45208.2,2023/07/19,38,46896.66,female,san francisco,Germany,2,0,standard,,Slow rendering makes it hard to work
+363,Alan Torvalds,1667674865,44747.9,not-a-date,62,38275.17,M,BOSTN,France,1,4,standard,,Value for money is poor at this price point
+364,Bjarne Borg,1660365101,44763.8,not-a-date,,62725.9,MALE,NEW YORK,USA,2,3,standard,,They fixed my problem within an hour
+365,Tim Stroustrup,1652732071,45155.8,2023-11-30,52,76410.79,Male, New York ,USA,4,4,standard,,Support went above and beyond
+366,Ada Lovelace,1651331573,44862.7,not-a-date,,45747.95,F,LA,Germany,4,2,standard,,Love the clean interface and quality
+367,Shafi Bartik,1670259262,45468.3,not-a-date,20,12195.41,F,boston,USA,3,2,standard,,The attention to detail really shows
+368,Linus Turing,1660447120,44891.7,2023-04-05,63,53739.24,female,san francisco,USA,1,9,standard,,Cost is a real concern for our team
+369,Edsger Lovelace,1650185721,45118.2,05.09.2023,39,47428.94,Female,BOSTN,France,2,1,standard,,Queries take far too long to return
+370,John McCarthy,1688123398,45356.3,2023-04-05,,38519.95,,Bostn,USA,1,2,standard,,Performance lags badly on big files
+371,Barbara Perlman,1642925219,45344.5,2023-04-05,63,10485.12,female,NEW YORK,USA,2,4,standard,,The subscription is overpriced
+372,Shafi Stroustrup,1643848463,44796.4,2023-04-05,24,,M,Bostn,USA,3,0,standard,,Everything feels sluggish and delayed
+373,Linus Lovelace,1647087296,44745.6,05.09.2023,67,60916.53,M,boston,USA,5,9,standard,,We simply cannot justify the licence fee
+374,Radia Liskov,1701504597,45354.0,2023-04-05,,47105.25,F, New York ,Turkey,3,9,standard,,Queries take far too long to return
+375,Ken Johnson,1672261333,44710.3,2023/07/19,25,67649.32,Female,san francisco,France,3,8,standard,,Freezes for a minute on startup
+376,Anita Hamilton,1678167866,45007.3,not-a-date,26,50152.88,female,SF,USA,4,10,standard,,The price is high compared to rivals
+377,Jean Johnson,1690751869,45525.3,2023/07/19,62,29691.97,F,boston,UK,3,3,standard,,GREAT!!!   too many   spaces   here
+378,Tim van Rossum,1664892485,45075.8,2023-11-30,46,48801.87,MALE,Bostn,Germany,2,7,standard,,"High quality output, very reliable"
+379,Ada Liskov,1666673264,45204.6,05.09.2023,50,,,Boston,USA,1,10,standard,,The price is high compared to rivals
+380,John McCarthy,1642181039,45552.6,2023-04-05,61,57143.0,MALE,new york,Turkey,4,5,standard,,The outputs are publication ready
+381,Edsger Perlman,1689026570,44989.1,2023-04-05,21,60146.96,Female,LA,Turkey,4,8,standard,,The outputs are publication ready
+382,Radia Thompson,1645117293,44628.1,2023-04-05,,42197.33,Male,SF,France,3,9,standard,,Café service was <i>naïve</i> but okay
+383,Radia Bartik,1646695543,45510.4,2023-04-05,25,43284.13,F,new york,France,2,0,standard,,Budget is the only thing stopping us
+384,Shafi Bartik,1642487462,45585.8,not-a-date,,,MALE,boston,USA,4,1,standard,,Customer support was very helpful
+385,Grace McCarthy,1655361872,44887.4,2023-04-05,67,39871.38,F,los angeles,Turkey,2,9,standard,,Exports crawl when the file is large
+386,Shafi Stroustrup,1655070556,44947.3,2023-04-05,,89713.99,F,Los Angeles,Germany,4,10,standard,,The renewal quote was shockingly high
+387,Leslie Liskov,1679706498,45099.2,not-a-date,,43061.57,F,LA,Turkey,5,10,standard,,Support answered all of my questions
+388,Bjarne Stroustrup,1662379652,45460.2,2023-04-05,48,35356.62,,SF,Turkey,3,4,standard,,Value for money is poor at this price point
+389,Shafi McCarthy,1670263584,45022.0,2023-04-05,34,54090.66,female,NEW YORK,Germany,2,0,standard,,It takes forever to open a dataset
+390,Grace Thompson,1681367875,44898.0,2023-04-05,30,,MALE,boston,USA,4,2,standard,,Friendly and knowledgeable help desk
+391,Grace Hamilton,1681248527,44722.3,05.09.2023,51,69462.98,M,SF,Turkey,2,6,standard,,Long wait times when loading reports
+392,Shafi McCarthy,1666141225,45299.6,2023-04-05,32,19747.81,M,Los Angeles,Turkey,4,10,standard,,Performance lags badly on big files
+393,Alan Turing,1687346114,45517.5,2023/07/19,28,43320.08,F,Los Angeles,Turkey,3,10,standard,,It takes forever to open a dataset
+394,Tim Perlman,1647051796,45536.3,2023/07/19,34,61510.34,F, New York ,USA,4,10,standard,,Someone called me back the same day
+395,Ken Stroustrup,1699833649,45518.5,2023-04-05,21,67816.84,Male,San Francisco,Germany,5,1,standard,,Someone called me back the same day
+396,Barbara Borg,1694079607,45241.1,2023-04-05,54,,MALE, New York ,Germany,3,9,standard,,Excellent service from your engineers
+397,Edsger Berners-Lee,1652637180,45287.5,05.09.2023,52,41548.37,, New York ,USA,4,5,standard,,The price is high compared to rivals
+398,Frances Hamilton,1701852523,44689.0,not-a-date,55,27530.57,female,Boston,USA,1,6,standard,,Response time is frustratingly poor
+399,Anita Goldwasser,1648948429,44824.5,2023/07/19,24,49693.18,female,SF,Germany,3,7,standard,,A well built and thoughtful tool
+400,Donald Stroustrup,1653099617,45008.5,2023/07/19,,50962.91,M,Boston,Germany,2,9,standard,,The results are accurate and trustworthy
+1,Alan Lovelace,1647282981,44818.6,2023-11-30,34,71708.1,,Los Angeles,UK,5,6,standard,,Way too expensive for what it offers
+2,Ken Johnson,1647219268,44979.9,05.09.2023,19,66796.32,M,los angeles,Germany,1,7,standard,,Freezes for a minute on startup
+3,Radia Hopper,1698394600,44832.8,2023-04-05,,45674.1,MALE,Boston,Turkey,3,2,standard,,Café service was <i>naïve</i> but okay
+4,Barbara Borg,1666460023,44869.9,2023-11-30,36,59488.71,female,LA,France,1,3,standard,,They fixed my problem within an hour
+5,Anita Dijkstra,1658771007,44739.6,2023-11-30,23,30230.49,F,San Francisco,Turkey,5,6,standard,,"Good product, but the cost is prohibitive"
+6,Edsger Liskov,1694150746,45280.5,2023-11-30,,42223.33,F,BOSTN,Turkey,5,7,standard,,Support answered all of my questions
