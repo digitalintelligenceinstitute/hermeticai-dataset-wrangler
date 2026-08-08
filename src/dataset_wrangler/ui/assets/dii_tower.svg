@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 282" fill="#daa65a">
+  <!-- Beyazıt Tower — Digital Intelligence Institute mark -->
+  <path d="M59 2 L61 2 L62.5 58 L57.5 58 Z"/>
+  <rect x="54" y="56" width="12" height="7" rx="1"/>
+  <path d="M46 63 h6 v6 h4 v-6 h8 v6 h4 v-6 h6 v11 H46 Z"/>
+  <path fill-rule="evenodd" d="M42 78 H78 L81 104 H39 Z M60 84.5 a6.5 6.5 0 1 0 0.01 0 Z"/>
+  <rect x="36" y="104" width="48" height="5"/>
+  <path fill-rule="evenodd" d="M37 113 H83 L86.5 141 H33.5 Z M60 119.5 a7.5 7.5 0 1 0 0.01 0 Z"/>
+  <rect x="30" y="141" width="60" height="5"/>
+  <path fill-rule="evenodd" d="M31 150 H89 L93 180 H27 Z M60 157 a8.5 8.5 0 1 0 0.01 0 Z"/>
+  <path d="M40 180 H80 C80 190 96 188 102 194 H18 C24 188 40 190 40 180 Z"/>
+  <rect x="14" y="194" width="92" height="7"/>
+  <path fill-rule="evenodd" d="M19 201 H101 V236 H19 Z
+    M26 212 a4.5 4.5 0 0 1 9 0 v17 h-9 Z
+    M41.5 212 a4.5 4.5 0 0 1 9 0 v17 h-9 Z
+    M57 212 a4.5 4.5 0 0 1 9 0 v17 h-9 Z
+    M72.5 212 a4.5 4.5 0 0 1 9 0 v17 h-9 Z
+    M88 212 a4.5 4.5 0 0 1 9 0 v17 h-9 Z"/>
+  <rect x="14" y="236" width="92" height="7"/>
+  <path fill-rule="evenodd" d="M20 243 C24 258 24 264 22 280 H98 C96 264 96 258 100 243 Z
+    M35 246 c2 12 2 20 0.5 31 h-4 c1.5 -11 1.5 -19 -0.5 -31 Z
+    M52 246 c1 12 1 20 0.5 31 h-4 c0.5 -11 0.5 -19 -0.5 -31 Z
+    M69 246 c-1 12 -1 20 -0.5 31 h-4 c-0.5 -11 -0.5 -19 0.5 -31 Z
+    M86 246 c-2 12 -2 20 -0.5 31 h-4 c-1.5 -11 -1.5 -19 0.5 -31 Z"/>
+  <!-- Beacon -->
+  <circle cx="60" cy="3" r="11" fill="#f0c880" opacity="0.35"/>
+  <circle cx="60" cy="3" r="5.5" fill="#f0c880"/>
+</svg>

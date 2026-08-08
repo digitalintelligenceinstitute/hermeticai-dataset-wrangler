@@ -1,0 +1,15 @@
+"""Lightweight JSON-based internationalisation.
+
+Kept deliberately simple (no gettext / Qt Linguist toolchain) so contributors can add a
+language by dropping a ``locales/<lang>.json`` file. Use :func:`tr` everywhere a user-facing
+string appears.
+"""
+
+from dataset_wrangler.core.i18n.translator import (
+    available_languages,
+    get_translator,
+    set_language,
+    tr,
+)
+
+__all__ = ["available_languages", "get_translator", "set_language", "tr"]

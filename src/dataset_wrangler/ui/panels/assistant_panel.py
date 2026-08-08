@@ -1,0 +1,200 @@
+"""AI Assistant panel — chat + propose/approve cards.
+
+Flow:
+  1. The user types a request.
+  2. The assistant (local LLM) replies with prose and/or one or more *proposed* commands.
+  3. Each proposal is rendered as a card showing the rationale, risks and expected outcome.
+  4. Nothing changes until the user clicks **Apply** on a card — that emits ``command_approved``,
+     which the main window routes through the undoable history.
+
+This is the UI half of the propose-only guarantee; the core half lives in
+:mod:`dataset_wrangler.core.llm`.
+"""
+
+from __future__ import annotations
+
+from html import escape
+
+from PySide6.QtCore import QThreadPool, Signal
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+from dataset_wrangler.core.i18n import tr
+from dataset_wrangler.core.llm import AssistantReply, LLMConnectionError, ProposedCommand
+from dataset_wrangler.core.transform.base import Command
+from dataset_wrangler.ui.session import Session
+from dataset_wrangler.ui.workers import CallableWorker, run_worker
+
+
+class ProposalCard(QFrame):
+    """A single proposed command with Apply / Reject actions."""
+
+    applied = Signal(object)   # emits the Command
+    rejected = Signal(object)  # emits self
+
+    def __init__(self, proposal: ProposedCommand, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._proposal = proposal
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setObjectName("proposalCard")
+
+        layout = QVBoxLayout(self)
+        title = QLabel(f"<b>{tr('assistant.proposal')}:</b> {escape(proposal.summary)}")
+        title.setWordWrap(True)
+        layout.addWidget(title)
+
+        for label, text in (
+            ("Why", proposal.rationale),
+            ("Risks", proposal.risks),
+            ("Expected", proposal.expected),
+        ):
+            if text:
+                row = QLabel(f"<i>{label}:</i> {escape(text)}")
+                row.setWordWrap(True)
+                layout.addWidget(row)
+
+        buttons = QHBoxLayout()
+        apply_btn = QPushButton(tr("assistant.apply"))
+        reject_btn = QPushButton(tr("assistant.reject"))
+        apply_btn.clicked.connect(self._on_apply)
+        reject_btn.clicked.connect(lambda: self.rejected.emit(self))
+        buttons.addStretch(1)
+        buttons.addWidget(reject_btn)
+        buttons.addWidget(apply_btn)
+        layout.addLayout(buttons)
+
+    def _on_apply(self) -> None:
+        self.applied.emit(self._proposal.command)
+        self.setDisabled(True)
+
+
+class AssistantPanel(QWidget):
+    """Chat log + input + dynamic proposal cards."""
+
+    command_approved = Signal(object)  # emits a Command to be applied by the main window
+
+    def __init__(self, session: Session, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._session = session
+        self._pool = QThreadPool.globalInstance()
+        self._chat_history: list[dict[str, str]] = []
+
+        layout = QVBoxLayout(self)
+
+        self._log = QTextBrowser()
+        self._log.setOpenExternalLinks(False)
+        layout.addWidget(self._log, stretch=3)
+
+        # Scrollable area holding proposal cards.
+        self._cards_host = QWidget()
+        self._cards_layout = QVBoxLayout(self._cards_host)
+        self._cards_layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(self._cards_host)
+        layout.addWidget(scroll, stretch=2)
+
+        input_row = QHBoxLayout()
+        self._input = QLineEdit()
+        self._input.setPlaceholderText(tr("assistant.placeholder"))
+        self._input.returnPressed.connect(self._on_send)
+        self._send_btn = QPushButton(tr("assistant.send"))
+        self._send_btn.clicked.connect(self._on_send)
+        input_row.addWidget(self._input)
+        input_row.addWidget(self._send_btn)
+        layout.addLayout(input_row)
+
+    # -- interaction ----------------------------------------------------------------------
+
+    def _on_send(self) -> None:
+        text = self._input.text().strip()
+        if not text:
+            return
+        if self._session.dataset is None:
+            self._append("system", "Open a dataset first.")
+            return
+        self._input.clear()
+        self._append("user", text)
+        self._set_busy(True)
+
+        profile = self._session.profile
+        url = self._session.settings.llm.base_url
+
+        def task() -> AssistantReply:
+            try:
+                return self._session.assistant.ask(
+                    text, profile=profile, history=list(self._chat_history)
+                )
+            except LLMConnectionError as exc:
+                # Only genuine connection failures get the "server not reachable" wording.
+                raise RuntimeError(
+                    tr("assistant.disconnected", url=url) + f"\n({exc})"
+                ) from exc
+
+        worker = CallableWorker(task)
+        worker.signals.finished.connect(lambda reply: self._on_reply(text, reply))
+        worker.signals.failed.connect(self._on_failed)
+        run_worker(worker, self._pool)
+
+    def _on_reply(self, user_text: str, reply: AssistantReply) -> None:
+        self._set_busy(False)
+        self._chat_history.append({"role": "user", "content": user_text})
+        self._chat_history.append({"role": "assistant", "content": reply.raw})
+        if reply.message:
+            self._append("assistant", reply.message)
+        for proposal in reply.proposed:
+            self._add_card(proposal)
+
+    def _on_failed(self, error: str) -> None:
+        # ``error`` already carries the right wording: connection problems are rephrased with the
+        # server URL in the worker; anything else surfaces as itself rather than a misleading
+        # "not reachable" message.
+        self._set_busy(False)
+        self._append("system", error)
+
+    # -- cards ----------------------------------------------------------------------------
+
+    def _add_card(self, proposal: ProposedCommand) -> None:
+        card = ProposalCard(proposal)
+        card.applied.connect(self._on_card_applied)
+        card.rejected.connect(self._on_card_rejected)
+        # Insert above the trailing stretch.
+        self._cards_layout.insertWidget(self._cards_layout.count() - 1, card)
+
+    def _on_card_applied(self, command: Command) -> None:
+        self.command_approved.emit(command)
+        self._append("system", f"Applied: {command.describe()}")
+
+    def _on_card_rejected(self, card: ProposalCard) -> None:
+        card.setParent(None)
+        card.deleteLater()
+
+    def clear_cards(self) -> None:
+        while self._cards_layout.count() > 1:
+            item = self._cards_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+    # -- helpers --------------------------------------------------------------------------
+
+    def _append(self, role: str, text: str) -> None:
+        colors = {"user": "#2b6cb0", "assistant": "#276749", "system": "#975a16"}
+        color = colors.get(role, "#333")
+        safe = escape(text).replace("\n", "<br>")
+        self._log.append(f'<p style="color:{color}"><b>{role}:</b> {safe}</p>')
+
+    def _set_busy(self, busy: bool) -> None:
+        self._send_btn.setEnabled(not busy)
+        self._input.setEnabled(not busy)
+        if busy:
+            self._append("system", tr("assistant.thinking"))

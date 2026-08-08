@@ -1,0 +1,255 @@
+"""Commands that act on quality findings: outlier handling and value remapping.
+
+Kept in a separate module from the core cleaning commands to keep each file focused. Both are
+registered via the ``@register_command`` decorator when :mod:`dataset_wrangler.core.transform` is
+imported.
+"""
+
+from __future__ import annotations
+
+from typing import Any, ClassVar
+
+import polars as pl
+
+from dataset_wrangler.core.engine.dataset import Dataset
+from dataset_wrangler.core.quality.outliers import (
+    BOUNDED_METHODS,
+    _bounded_mask_expr,
+    _bounds_exprs,
+    outlier_mask,
+)
+from dataset_wrangler.core.transform.base import Command, register_command
+
+# Actions HandleOutliers can take on detected rows.
+OUTLIER_ACTIONS = ("remove", "null", "clip", "flag")
+
+
+@register_command
+class HandleOutliers(Command):
+    """Detect outliers in a numeric column and act on them.
+
+    Actions:
+      * ``remove`` — drop outlier rows (nulls are kept).
+      * ``null`` — set outlier values to null (keeps the rows).
+      * ``clip`` — winsorise to the bounds (bounded methods only).
+      * ``flag`` — add a boolean ``<column>__outlier`` column, changing no data.
+
+    Bounds are recomputed from the data at apply time, so a saved pipeline stays valid on new data.
+    """
+
+    type_name: ClassVar[str] = "handle_outliers"
+
+    def __init__(
+        self,
+        column: str,
+        method: str = "iqr",
+        action: str = "flag",
+        *,
+        k: float = 1.5,
+        z_threshold: float = 3.0,
+        contamination: float | str = "auto",
+    ) -> None:
+        if action not in OUTLIER_ACTIONS:
+            raise ValueError(f"Unknown outlier action: {action!r}")
+        self.column = column
+        self.method = method
+        self.action = action
+        self.k = k
+        self.z_threshold = z_threshold
+        self.contamination = contamination
+
+    # -- apply ----------------------------------------------------------------------------
+
+    def apply(self, dataset: Dataset) -> Dataset:
+        if self.method in BOUNDED_METHODS:
+            return self._apply_bounded(dataset)
+        return self._apply_isolation_forest(dataset)
+
+    def _apply_bounded(self, dataset: Dataset) -> Dataset:
+        lower, upper = _bounds_exprs(self.column, self.method, self.k, self.z_threshold)
+        mask = _bounded_mask_expr(self.column, lower, upper)
+        col = pl.col(self.column)
+        frame = dataset.frame
+        if self.action == "remove":
+            return dataset.with_frame(frame.filter(~mask))
+        if self.action == "null":
+            return dataset.with_frame(
+                frame.with_columns(pl.when(mask).then(None).otherwise(col).alias(self.column))
+            )
+        if self.action == "clip":
+            return dataset.with_frame(frame.with_columns(col.clip(lower, upper).alias(self.column)))
+        # flag
+        return dataset.with_frame(frame.with_columns(mask.alias(f"{self.column}__outlier")))
+
+    def _apply_isolation_forest(self, dataset: Dataset) -> Dataset:
+        if self.action == "clip":
+            raise ValueError("The 'clip' action is not available for Isolation Forest (no bounds).")
+        mask = outlier_mask(
+            dataset, self.column, method="isolation_forest", contamination=self.contamination
+        )
+        # Isolation Forest is non-streaming: materialise, act, rewrap.
+        frame = dataset.collect().with_columns(mask.alias("__outlier"))
+        if self.action == "remove":
+            frame = frame.filter(~pl.col("__outlier")).drop("__outlier")
+        elif self.action == "null":
+            frame = frame.with_columns(
+                pl.when(pl.col("__outlier")).then(None).otherwise(pl.col(self.column)).alias(
+                    self.column
+                )
+            ).drop("__outlier")
+        else:  # flag
+            frame = frame.rename({"__outlier": f"{self.column}__outlier"})
+        return dataset.with_frame(frame)
+
+    # -- description ----------------------------------------------------------------------
+
+    def describe(self) -> str:
+        verb = {
+            "remove": "Remove", "null": "Null out", "clip": "Clip", "flag": "Flag",
+        }[self.action]
+        return f"{verb} {self.method.upper()} outliers in '{self.column}'"
+
+    # -- codegen --------------------------------------------------------------------------
+
+    def to_polars(self, frame_var: str = "df") -> str:
+        c = self.column
+        if self.method in BOUNDED_METHODS:
+            pre = self._polars_bounds_preamble(frame_var)
+            body = {
+                "remove": f"{frame_var} = {frame_var}.filter("
+                          f"pl.col('{c}').is_null() | ((pl.col('{c}') >= _lo) & (pl.col('{c}') <= _hi)))",
+                "null": f"{frame_var} = {frame_var}.with_columns(pl.when("
+                        f"(pl.col('{c}') < _lo) | (pl.col('{c}') > _hi)).then(None)"
+                        f".otherwise(pl.col('{c}')).alias('{c}'))",
+                "clip": f"{frame_var} = {frame_var}.with_columns(pl.col('{c}').clip(_lo, _hi).alias('{c}'))",
+                "flag": f"{frame_var} = {frame_var}.with_columns("
+                        f"((pl.col('{c}') < _lo) | (pl.col('{c}') > _hi)).alias('{c}__outlier'))",
+            }[self.action]
+            return pre + "\n" + body
+        return self._polars_isolation_forest(frame_var)
+
+    def _polars_bounds_preamble(self, frame_var: str) -> str:
+        c = self.column
+        if self.method == "iqr":
+            return (
+                f"_q1 = {frame_var}.select(pl.col('{c}').quantile(0.25)).item()\n"
+                f"_q3 = {frame_var}.select(pl.col('{c}').quantile(0.75)).item()\n"
+                f"_lo, _hi = _q1 - {self.k} * (_q3 - _q1), _q3 + {self.k} * (_q3 - _q1)"
+            )
+        return (
+            f"_m = {frame_var}.select(pl.col('{c}').mean()).item()\n"
+            f"_s = {frame_var}.select(pl.col('{c}').std()).item()\n"
+            f"_lo, _hi = _m - {self.z_threshold} * _s, _m + {self.z_threshold} * _s"
+        )
+
+    def _polars_isolation_forest(self, frame_var: str) -> str:
+        c = self.column
+        lines = [
+            "from sklearn.ensemble import IsolationForest",
+            f"_vals = {frame_var}.select(pl.col('{c}')).drop_nulls().to_numpy()",
+            f"_clf = IsolationForest(contamination={self.contamination!r}, random_state=0).fit(_vals)",
+            f"_pred = _clf.predict({frame_var}.select(pl.col('{c}').fill_null(strategy='mean')).to_numpy())",
+            f"{frame_var} = {frame_var}.with_columns(pl.Series('{c}__outlier', _pred == -1))",
+        ]
+        if self.action == "remove":
+            lines.append(f"{frame_var} = {frame_var}.filter(~pl.col('{c}__outlier')).drop('{c}__outlier')")
+        elif self.action == "null":
+            lines.append(
+                f"{frame_var} = {frame_var}.with_columns(pl.when(pl.col('{c}__outlier'))"
+                f".then(None).otherwise(pl.col('{c}')).alias('{c}')).drop('{c}__outlier')"
+            )
+        return "\n".join(lines)
+
+    def to_pandas(self, frame_var: str = "df") -> str:
+        c = self.column
+        if self.method in BOUNDED_METHODS:
+            if self.method == "iqr":
+                pre = (
+                    f"_q1, _q3 = {frame_var}['{c}'].quantile(0.25), {frame_var}['{c}'].quantile(0.75)\n"
+                    f"_lo, _hi = _q1 - {self.k}*(_q3-_q1), _q3 + {self.k}*(_q3-_q1)"
+                )
+            else:
+                pre = (
+                    f"_m, _s = {frame_var}['{c}'].mean(), {frame_var}['{c}'].std()\n"
+                    f"_lo, _hi = _m - {self.z_threshold}*_s, _m + {self.z_threshold}*_s"
+                )
+            body = {
+                "remove": f"{frame_var} = {frame_var}[{frame_var}['{c}'].isna() | "
+                          f"({frame_var}['{c}'].between(_lo, _hi))]",
+                "null": f"{frame_var}.loc[~{frame_var}['{c}'].between(_lo, _hi), '{c}'] = None",
+                "clip": f"{frame_var}['{c}'] = {frame_var}['{c}'].clip(_lo, _hi)",
+                "flag": f"{frame_var}['{c}__outlier'] = ~{frame_var}['{c}'].between(_lo, _hi)",
+            }[self.action]
+            return pre + "\n" + body
+        return (
+            "from sklearn.ensemble import IsolationForest\n"
+            f"_clf = IsolationForest(contamination={self.contamination!r}, random_state=0)\n"
+            f"_pred = _clf.fit_predict({frame_var}[['{c}']].fillna({frame_var}['{c}'].mean()))\n"
+            f"{frame_var}['{c}__outlier'] = _pred == -1"
+        )
+
+    # -- serialisation --------------------------------------------------------------------
+
+    def params(self) -> dict[str, Any]:
+        return {
+            "column": self.column,
+            "method": self.method,
+            "action": self.action,
+            "k": self.k,
+            "z_threshold": self.z_threshold,
+            "contamination": self.contamination,
+        }
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any]) -> "HandleOutliers":
+        return cls(
+            column=params["column"],
+            method=params.get("method", "iqr"),
+            action=params.get("action", "flag"),
+            k=params.get("k", 1.5),
+            z_threshold=params.get("z_threshold", 3.0),
+            contamination=params.get("contamination", "auto"),
+        )
+
+
+@register_command
+class RemapValues(Command):
+    """Replace specific values in a column via an explicit mapping.
+
+    This is how a fuzzy-variant cluster is applied: ``{"new york": "New York", "NEW YORK":
+    "New York"}``. Values not in the mapping are left unchanged.
+    """
+
+    type_name: ClassVar[str] = "remap_values"
+
+    def __init__(self, column: str, mapping: dict[str, str]) -> None:
+        self.column = column
+        self.mapping = dict(mapping)
+
+    def apply(self, dataset: Dataset) -> Dataset:
+        if not self.mapping:
+            return dataset
+        expr = pl.col(self.column).cast(pl.String).replace(self.mapping).alias(self.column)
+        return dataset.with_frame(dataset.frame.with_columns(expr))
+
+    def describe(self) -> str:
+        n = len(self.mapping)
+        targets = sorted(set(self.mapping.values()))
+        canon = ", ".join(targets[:3]) + (" …" if len(targets) > 3 else "")
+        return f"Remap {n} value(s) in '{self.column}' → {canon}"
+
+    def to_polars(self, frame_var: str = "df") -> str:
+        return (
+            f"{frame_var} = {frame_var}.with_columns("
+            f"pl.col('{self.column}').cast(pl.String).replace({self.mapping!r}).alias('{self.column}'))"
+        )
+
+    def to_pandas(self, frame_var: str = "df") -> str:
+        return f"{frame_var}['{self.column}'] = {frame_var}['{self.column}'].replace({self.mapping!r})"
+
+    def params(self) -> dict[str, Any]:
+        return {"column": self.column, "mapping": self.mapping}
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any]) -> "RemapValues":
+        return cls(column=params["column"], mapping=params["mapping"])
