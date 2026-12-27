@@ -7,6 +7,7 @@ clicks Apply. Detection runs off-thread so large columns don't freeze the UI.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import polars as pl
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from dataset_wrangler.core import progress
 from dataset_wrangler.core.i18n import grouped, term, tr
 from dataset_wrangler.core.impute import available_backends
 from dataset_wrangler.core.quality import (
@@ -95,9 +97,13 @@ class _ToolScroll(QScrollArea):
 class QualityPanel(QWidget):
     command_approved = Signal(object)  # emits a Command for the main window to apply
 
-    def __init__(self, session: Session, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, session: Session, run: Callable[..., bool], parent: QWidget | None = None
+    ) -> None:
+        """``run`` is the main window's way to do long work, with progress and a way to stop it."""
         super().__init__(parent)
         self._session = session
+        self._run = run
         self._pool = QThreadPool.globalInstance()
         self._clusters: list[ValueCluster] = []
         # What the listed clusters were found in. Applying them must use this, not whatever the
@@ -561,40 +567,33 @@ class QualityPanel(QWidget):
         if not allow_download(download_bytes(), self):
             return
         # AI-label path: cluster + label off-thread, then emit the command with the labels.
-        self._tc_run.setEnabled(False)
-        self._tc_hint.setText(tr("assistant.thinking"))
         session, language = self._session, self._session.settings.ui.language
 
         def task() -> tuple[dict[int, str], str]:
             problems: list[str] = []
             series = session.dataset.frame.select(column).collect().get_column(column)
-            result = cluster_texts(series, min_cluster_size=mcs)
+            with progress.part(0, 2):
+                result = cluster_texts(series, min_cluster_size=mcs)
             samples = samples_by_cluster(series, result.cluster_ids)
-            labels = label_clusters(
-                samples, session.llm, language=language, on_error=problems.append)
+            with progress.part(1, 2):
+                labels = label_clusters(
+                    samples, session.llm, language=language, on_error=problems.append)
             if labels:  # a theme without a label is still a theme, not "no theme"
                 labels = {cid: labels.get(cid) or tr("quality.tc_theme", n=cid + 1)
                           for cid in sorted(samples)} | {-1: tr("quality.tc_none")}
             return labels, "".join(problems)
 
-        worker = CallableWorker(task)
-        worker.signals.finished.connect(
-            lambda found: self._on_labels_ready(column, mcs, into, *found)
+        self._run(
+            task, lambda found: self._on_labels_ready(column, mcs, into, *found),
+            message=tr("status.clustering", column=column), failed=self._tc_hint.setText,
         )
-        worker.signals.failed.connect(self._on_textcluster_failed)
-        run_worker(worker, self._pool)
 
     def _on_labels_ready(
         self, column: str, mcs: int, into: str, labels: dict[int, str], problem: str
     ) -> None:
-        self._tc_run.setEnabled(True)
         self._tc_hint.setText(
             tr("quality.tc_unlabelled", error=problem) if problem else tr("quality.tc_hint"))
         self.command_approved.emit(TextClusterCommand(column, mcs, labels=labels or None, into=into))
-
-    def _on_textcluster_failed(self, error: str) -> None:
-        self._tc_run.setEnabled(True)
-        self._tc_hint.setText(error)
 
     # -- external refresh -----------------------------------------------------------------
 

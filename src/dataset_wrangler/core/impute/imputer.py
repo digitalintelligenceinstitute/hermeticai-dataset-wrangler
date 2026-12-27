@@ -14,6 +14,7 @@ import polars as pl
 
 from dataset_wrangler.core.engine.dataset import Dataset
 from dataset_wrangler.core.impute.backends import ImputeBackendError, get_backend
+from dataset_wrangler.core.progress import Cancelled
 
 _ROW_ID = "__dw_row_id"
 _PRED = "__dw_pred"
@@ -96,7 +97,7 @@ def impute_column(
     try:
         model.fit(x_train, y_train, task)
         raw_preds = model.predict(x_pred)
-    except ImputeBackendError:
+    except (ImputeBackendError, Cancelled):
         raise
     except Exception as exc:  # surface model errors as ImputeError
         raise ImputeError(f"Imputation model failed: {exc}") from exc

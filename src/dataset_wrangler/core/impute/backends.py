@@ -7,13 +7,21 @@ from them, and predicts the target for rows where it is missing. ``task`` is ``"
 
 from __future__ import annotations
 
+import gc
 import importlib
 import importlib.util
+import sys
+import threading
+import time
 from abc import ABC, abstractmethod
-from functools import lru_cache
+from collections.abc import Callable
+from contextvars import ContextVar
+from itertools import count
 from typing import Any
 
-from dataset_wrangler.core.downloads import missing_bytes
+from dataset_wrangler.core.downloads import fetch, missing_bytes
+from dataset_wrangler.core.i18n import tr
+from dataset_wrangler.core.progress import checkpoint
 
 
 class ImputeBackendError(RuntimeError):
@@ -101,13 +109,19 @@ class GradientBoostingBackend(ImputeBackend):
         return self._model.predict(self._encode(X, fit=False))
 
 
-@lru_cache(maxsize=1)  # one checkpoint takes 6.6 GB of memory
-def _load_tabfm_weights(model_type: str) -> Any:
-    """Load (and cache) the TabFM checkpoint for a task.
+_TABFM_REPO = "google/tabfm-1.0.0-pytorch"
+_TABFM_BYTES = 6_600_000_000
 
-    Weights come from the Hugging Face Hub on first use and are then cached on disk by
-    ``huggingface_hub``; this in-process cache additionally avoids re-loading them into memory for
-    every imputed column.
+
+def _tabfm_file(model_type: str) -> str:
+    return f"{model_type}/model.safetensors"
+
+
+def _load_tabfm_weights(model_type: str) -> Any:
+    """Load the TabFM checkpoint for a task.
+
+    Weights come from the Hugging Face Hub on first use and are then kept on disk by
+    ``huggingface_hub``.
     """
     import tabfm
 
@@ -128,6 +142,101 @@ def _load_tabfm_weights(model_type: str) -> Any:
             "git+https://github.com/google-research/tabfm.git'."
         )
     return module.load(model_type=model_type)
+
+
+class _Weights:
+    """The TabFM checkpoint in memory: only one, because each takes 6.6 GB, and not for ever.
+
+    Loading takes about ten seconds, so filling several columns in a row should not repeat it.
+    """
+
+    #: Seconds without use after which the memory is freed.
+    idle_seconds = 600.0
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._model: Any = None
+        self._type = ""
+        self._timer: threading.Timer | None = None
+        self.layers = 0  # how many the model has
+
+    @property
+    def loaded(self) -> bool:
+        return self._model is not None
+
+    def get(self, model_type: str) -> Any:
+        with self._lock:
+            if self._model is None or self._type != model_type:
+                self.release()
+                if self._pytorch_build() is not None:
+                    fetch(_TABFM_REPO, _tabfm_file(model_type))
+                checkpoint(0.0, tr("progress.loading_model"))
+                self._model, self._type = _load_tabfm_weights(model_type), model_type
+                self.layers = _watch(self._model) if hasattr(self._model, "modules") else 0
+            self.keep()
+            return self._model
+
+    @staticmethod
+    def _pytorch_build() -> Any:
+        """The build whose checkpoint is known here; None if only the JAX one is installed."""
+        return getattr(importlib.import_module("tabfm"), "tabfm_v1_0_0_pytorch", None)
+
+    def keep(self) -> None:
+        """Start the idle time anew."""
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+            self._timer = threading.Timer(self.idle_seconds, self.release)
+            self._timer.daemon = True
+            self._timer.start()
+
+    def release(self) -> None:
+        """Free the memory; a prediction that is still running keeps the model until it ends."""
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            if self._model is not None:
+                self._model, self._type = None, ""
+                gc.collect()
+                threading.Thread(target=_give_memory_back, daemon=True).start()
+
+
+def _give_memory_back() -> None:
+    """Have PyTorch return the memory of a deleted model to the computer.
+
+    On Windows it keeps freed memory for later use, for as long as the program runs. Each time a big
+    block is freed, though, it hands back one part of what has been unused for a tenth of a second.
+    """
+    torch = sys.modules.get("torch")
+    if torch is None:
+        return
+    for _ in range(16):
+        time.sleep(0.11)
+        torch.empty(64_000_000, dtype=torch.uint8)
+
+
+tabfm_weights = _Weights()
+
+# The layers whose start is a good moment to look up: evenly spread, about 0.1 s apart.
+_TABFM_LAYER = "MultiheadAttentionBlock"
+_on_layer: ContextVar[Callable[[], None] | None] = ContextVar("on_layer", default=None)
+
+
+def _watch(model: Any) -> int:
+    """Have ``_on_layer`` called before each of the returned number of layers.
+
+    This lets a prediction report its progress and be cancelled; it does not change the values.
+    """
+    def step(_module: Any, _inputs: Any) -> None:
+        on_layer = _on_layer.get()
+        if on_layer is not None:
+            on_layer()
+
+    layers = [m for m in model.modules() if type(m).__name__ == _TABFM_LAYER]
+    for layer in layers:
+        layer.register_forward_pre_hook(step)
+    return len(layers)
 
 
 class TabFMBackend(ImputeBackend):
@@ -162,8 +271,7 @@ class TabFMBackend(ImputeBackend):
 
     @classmethod
     def download_bytes(cls, task: str) -> int:
-        return missing_bytes("google/tabfm-1.0.0-pytorch", f"{task}/model.safetensors",
-                             6_600_000_000)
+        return missing_bytes(_TABFM_REPO, _tabfm_file(task), _TABFM_BYTES)
 
     def _load(self, task: str):
         try:
@@ -175,7 +283,7 @@ class TabFMBackend(ImputeBackend):
             ) from exc
 
         model_type = "classification" if task == "classification" else "regression"
-        weights = _load_tabfm_weights(model_type)
+        weights = tabfm_weights.get(model_type)
         wrapper = TabFMClassifier if task == "classification" else TabFMRegressor
         return wrapper(
             weights,
@@ -191,7 +299,14 @@ class TabFMBackend(ImputeBackend):
     def predict(self, X: Any) -> Any:
         if self._model is None:  # pragma: no cover - defensive
             raise ImputeBackendError("Backend was not fitted.")
-        return self._model.predict(X)
+        checkpoint(0.0, tr("progress.predicting"))
+        total, done = max(1, self._n_estimators * tabfm_weights.layers), count(1)
+        watched = _on_layer.set(lambda: checkpoint(next(done) / total))
+        try:
+            return self._model.predict(X)
+        finally:
+            _on_layer.reset(watched)
+            tabfm_weights.keep()
 
 
 _BACKENDS: dict[str, type[ImputeBackend]] = {

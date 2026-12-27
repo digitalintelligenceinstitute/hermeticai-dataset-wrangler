@@ -9,6 +9,8 @@ data change auditable and reproducible — a hard requirement for research use.
 from dataset_wrangler.core.llm.assistant import Assistant, AssistantReply, ProposedCommand
 from dataset_wrangler.core.llm.client import LLMClient, is_local_address
 from dataset_wrangler.core.llm.errors import LLMCancelled, LLMConnectionError, LLMError
+from dataset_wrangler.core.llm.examples import example_questions
+from dataset_wrangler.core.llm.replies import readable_part
 
 __all__ = [
     "Assistant",
@@ -18,5 +20,7 @@ __all__ = [
     "LLMClient",
     "LLMConnectionError",
     "LLMError",
+    "example_questions",
     "is_local_address",
+    "readable_part",
 ]

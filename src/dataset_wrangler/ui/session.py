@@ -18,11 +18,13 @@ from pathlib import Path
 
 import polars as pl
 
+from dataset_wrangler.core import progress
 from dataset_wrangler.core.config import AppSettings, get_settings
 from dataset_wrangler.core.engine import Dataset, DuckSession
 from dataset_wrangler.core.errors import explain
 from dataset_wrangler.core.history import History
 from dataset_wrangler.core.i18n import tr
+from dataset_wrangler.core.impute.backends import tabfm_weights
 from dataset_wrangler.core.io import read_dataset, write_dataset
 from dataset_wrangler.core.llm import Assistant, LLMClient
 from dataset_wrangler.core.profiling import DatasetProfile, profile_dataset
@@ -163,8 +165,13 @@ class Session:
         steps: list[Prepared] = []
         for number, command in enumerate(commands, start=1):
             try:
-                result, profile = self._evaluate(command.apply(base), in_use)
+                with progress.part(number - 1, len(commands)):
+                    progress.checkpoint(note="")
+                    result, profile = self._evaluate(command.apply(base), in_use)
+                    progress.checkpoint()
                 change = summarise_change(command, base, result, rows, profile.overview.n_rows)
+            except progress.Cancelled:
+                raise
             except Exception as exc:
                 if len(commands) == 1:
                     raise
@@ -231,6 +238,18 @@ class Session:
 
     def llm_available(self) -> bool:
         return self.settings.llm.enabled and self._llm_client.is_available()
+
+    def loaded_models(self) -> list[str]:
+        """The names of the models that take up gigabytes of memory right now."""
+        names = [self._llm_client.loaded_model]
+        if tabfm_weights.loaded:
+            names.append("TabFM")
+        return [name for name in names if name]
+
+    def free_memory(self) -> None:
+        """Let go of the loaded models. Each is loaded again when it is needed."""
+        self._llm_client.unload()
+        tabfm_weights.release()
 
     def close(self) -> None:
         """Free what a closed window no longer needs: the memory of a model run by the program."""

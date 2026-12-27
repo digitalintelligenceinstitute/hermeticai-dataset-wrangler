@@ -12,6 +12,7 @@ from typing import Any
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Slot
 
 from dataset_wrangler.core.errors import explain
+from dataset_wrangler.core.progress import Task, running
 
 # QThreadPool takes ownership of a QRunnable, but the separate signals QObject can be garbage
 # collected before its queued emit is delivered. Holding a strong reference until the worker
@@ -37,10 +38,17 @@ class _WorkerSignals(QObject):
 
 
 class CallableWorker(QRunnable):
-    """Runs ``fn(*args, **kwargs)`` off-thread and emits ``finished`` or ``failed``."""
+    """Runs ``fn(*args, **kwargs)`` off-thread and emits ``finished`` or ``failed``.
 
-    def __init__(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
+    With a ``task``, the work reports its progress there and can be cancelled. A signal arrives even
+    then; the receiver has to look at ``task.cancelled``.
+    """
+
+    def __init__(
+        self, fn: Callable[..., Any], *args: Any, task: Task | None = None, **kwargs: Any
+    ) -> None:
         super().__init__()
+        self._task = task or Task()
         self._fn = fn
         self._args = args
         self._kwargs = kwargs
@@ -49,7 +57,8 @@ class CallableWorker(QRunnable):
     @Slot()
     def run(self) -> None:  # pragma: no cover - exercised via the GUI/thread pool
         try:
-            result = self._fn(*self._args, **self._kwargs)
+            with running(self._task):
+                result = self._fn(*self._args, **self._kwargs)
         except Exception as exc:  # surface any failure to the UI as a message
             self.signals.failed.emit(explain(exc))
         else:

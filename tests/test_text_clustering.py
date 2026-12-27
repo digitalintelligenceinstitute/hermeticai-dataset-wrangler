@@ -171,7 +171,7 @@ def test_label_clusters_with_fake_client(survey: Dataset) -> None:
     samples = samples_by_cluster(series, _fake_cluster(series).cluster_ids)
 
     class FakeClient:
-        def chat(self, messages, think=True):
+        def chat(self, messages, think=True, cancelled=None):
             assert not think
             first, second = messages[-1]["content"].lower().split("[1]")
             assert "expensive" in first and "expensive" not in second

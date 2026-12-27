@@ -15,7 +15,6 @@ from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QCloseEvent,
-    QGuiApplication,
     QKeySequence,
     QShowEvent,
 )
@@ -51,6 +50,7 @@ from dataset_wrangler.core.io import (
     write_filter_for,
     write_filters,
 )
+from dataset_wrangler.core.progress import Task
 from dataset_wrangler.core.transform.base import Command
 from dataset_wrangler.core.transform.commands import FilterRows
 from dataset_wrangler.ui import theme
@@ -86,7 +86,7 @@ from dataset_wrangler.ui.panels import (
     VizPanel,
 )
 from dataset_wrangler.ui.session import Loaded, Prepared, Session
-from dataset_wrangler.ui.widgets import ColumnFinder, ColumnHeader
+from dataset_wrangler.ui.widgets import ColumnFinder, ColumnHeader, MemoryNote, WorkStrip
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
 
 
@@ -96,7 +96,7 @@ class MainWindow(QMainWindow):
         self.session = session or Session()
         set_language(self.session.settings.ui.language)
         self._pool = QThreadPool.globalInstance()
-        self._busy = False  # True while a file or a step is being worked on off-thread
+        self._task: Task | None = None  # the file or step being worked on off-thread
         self._shown = False
         self._closing = False  # True once the user has decided what happens to unsaved steps
         self._docks: list[QDockWidget] = []  # for the View menu's show/hide toggles
@@ -112,7 +112,7 @@ class MainWindow(QMainWindow):
         self._build_central()
         self._build_panels()
         self._build_menus()
-        self.statusBar().showMessage(tr("status.ready"))
+        self._build_status_bar()
 
     def _rebuild(self) -> None:
         """Create every widget again, e.g. in another language, and keep the open work."""
@@ -201,13 +201,13 @@ class MainWindow(QMainWindow):
         self._profile_panel = ProfilePanel()
         self._profile_panel.column_chosen.connect(self._show_column)
         self._history_panel = HistoryPanel()
-        self._quality_panel = QualityPanel(self.session)
+        self._quality_panel = QualityPanel(self.session, self._run)
         self._assistant_panel = AssistantPanel(self.session)
 
         self._history_panel.undo_requested.connect(self._on_undo)
         self._history_panel.redo_requested.connect(self._on_redo)
         self._quality_panel.command_approved.connect(self._apply_command)
-        self._assistant_panel.command_approved.connect(self._apply_proposal)
+        self._assistant_panel.steps_approved.connect(self._apply_proposals)
 
         left, right = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea
         self._add_dock("quality_tools", self._quality_panel, left)
@@ -319,6 +319,21 @@ class MainWindow(QMainWindow):
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
 
+    def _build_status_bar(self) -> None:
+        bar = self.statusBar()
+        for name in ("_strip", "_memory"):  # from before the language was changed
+            old = getattr(self, name, None)
+            if old is not None:
+                bar.removeWidget(old)
+                old.deleteLater()
+        self._memory = MemoryNote(self.session.loaded_models)
+        self._memory.free_requested.connect(self._free_memory)
+        bar.addPermanentWidget(self._memory)
+        self._strip = WorkStrip()
+        self._strip.cancelled.connect(self._cancel_work)
+        bar.addPermanentWidget(self._strip)
+        bar.showMessage(tr("status.ready"))
+
     def _build_view_menu(self, menubar) -> None:
         view_menu = menubar.addMenu(tr("menu.view"))
 
@@ -387,39 +402,67 @@ class MainWindow(QMainWindow):
         *,
         message: str,
         failed: Callable[[str], None] | None = None,
+        cancelled: Callable[[], None] | None = None,
+        can_cancel: bool = True,
     ) -> bool:
         """Run ``task`` off-thread, then ``done(result)`` or ``failed(message)`` in the window.
 
         Only one task runs at a time, because each one builds on the dataset the previous one left.
         Returns False, without doing anything, when another task is still running.
+
+        When the user cancels, ``cancelled`` is called at once. The task itself ends at its next
+        checkpoint, or runs to its end unseen; either way its result is dropped.
         """
         if self._busy:
             self.statusBar().showMessage(tr("status.busy"), 4000)
             return False
-        self._set_busy(True, message)
+        work = Task()
 
         def finish(result: Any) -> None:
-            self._set_busy(False)
-            done(result)
+            if not work.cancelled:
+                self._end_work()
+                done(result)
 
         def fail(error: str) -> None:
-            self._set_busy(False)
-            (failed or self._show_error)(error)
+            if not work.cancelled:
+                self._end_work()
+                (failed or self._show_error)(error)
 
-        worker = CallableWorker(task)
+        self._task, self._when_cancelled = work, cancelled
+        self.statusBar().showMessage(message)
+        self._strip.begin(work, can_cancel=can_cancel)
+        worker = CallableWorker(task, task=work)
         worker.signals.finished.connect(finish)
         worker.signals.failed.connect(fail)
         run_worker(worker, self._pool)
         return True
 
-    def _set_busy(self, busy: bool, message: str = "") -> None:
-        self._busy = busy
-        if busy:
-            QGuiApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
-            self.statusBar().showMessage(message)
-        else:
-            QGuiApplication.restoreOverrideCursor()
-            self.statusBar().showMessage(tr("status.ready"))
+    @property
+    def _busy(self) -> bool:
+        return self._task is not None
+
+    def _end_work(self) -> None:
+        self._task = None
+        self._strip.end()
+        self._memory.look()
+        self.statusBar().showMessage(tr("status.ready"))
+
+    def _cancel_work(self) -> None:
+        if self._task is None:
+            return
+        self._task.cancel()
+        self._end_work()
+        self.statusBar().showMessage(tr("status.cancelled"))
+        if self._when_cancelled is not None:
+            self._when_cancelled()
+
+    def _free_memory(self) -> None:
+        if self._busy or self._assistant_panel.waiting:
+            self.statusBar().showMessage(tr("status.busy"), 4000)
+            return
+        self.session.free_memory()
+        self._memory.look()
+        self.statusBar().showMessage(tr("memory.freed"))
 
     def _show_error(self, message: str) -> None:
         QMessageBox.warning(self, tr("app.title"), message)
@@ -538,6 +581,7 @@ class MainWindow(QMainWindow):
             saved,
             message=tr("status.saving", name=path.name),
             failed=lambda error: self._show_error(tr("error.save_failed", error=error)),
+            can_cancel=False,  # half a file would be worse than waiting
         )
 
     def _may_overwrite(self, path: Path) -> bool:
@@ -566,10 +610,10 @@ class MainWindow(QMainWindow):
 
         self._try_steps(commands, report, review=review)
 
-    def _apply_proposal(self, command: Command) -> None:
-        """Apply a step the assistant proposed and tell the panel how it went."""
-        self._try_steps([command], lambda applied, message: self._assistant_panel.report(
-            command, applied, message
+    def _apply_proposals(self, commands: list[Command]) -> None:
+        """Apply steps the assistant proposed, all or none, and tell the panel how it went."""
+        self._try_steps(commands, lambda applied, message: self._assistant_panel.report(
+            commands, applied, message
         ))
 
     def _try_steps(
@@ -602,13 +646,13 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"{what} — {effect}" if effect else what)
             report(True, "")
 
-        heavy = any(command.heavy for command in commands)
-        message = "status.working_model" if heavy else "status.working"
         started = self._run(
             lambda: self.session.prepare_all(commands),
             done,
-            message=tr("status.downloading" if download else message),
+            message=tr("status.applying", step=commands[0].describe()) if len(commands) == 1
+            else tr("status.applying_steps", n=len(commands)),
             failed=lambda error: report(False, error),
+            cancelled=lambda: report(False, ""),
         )
         if not started:
             report(False, tr("status.busy"))
@@ -720,6 +764,7 @@ class MainWindow(QMainWindow):
         self._history_panel.update_history(self.session.history)
         self._quality_panel.refresh_columns()
         self._viz_panel.refresh_columns()
+        self._assistant_panel.refresh_examples()
         self._update_title()
 
     def _refresh_table(self) -> None:
@@ -794,6 +839,8 @@ class MainWindow(QMainWindow):
         save_settings(self.session.settings)
         # Let in-flight workers finish before the widgets are torn down; one that waits for a model
         # run by the program ends as soon as the model does.
+        if self._task is not None:
+            self._task.cancel()
         self.session.close()
         self._pool.waitForDone(3000)
         super().closeEvent(event)

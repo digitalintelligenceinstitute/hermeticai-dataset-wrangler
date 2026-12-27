@@ -17,11 +17,14 @@ import importlib.util
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import count
 from pathlib import Path
 
 import polars as pl
 
-from dataset_wrangler.core.downloads import missing_bytes
+from dataset_wrangler.core.downloads import fetch, missing_bytes
+from dataset_wrangler.core.i18n import tr
+from dataset_wrangler.core.progress import checkpoint, is_cancelled
 
 # Covers Turkish and some 50 other languages (~470 MB, downloads once). On 100 Turkish answers about
 # five topics it put 9 in 10 clustered answers in the right theme; the English-only
@@ -59,8 +62,14 @@ def download_bytes(model_name: str = DEFAULT_MODEL) -> int:
     """How much has to be fetched from the internet before the first clustering."""
     if Path(model_name).is_dir():
         return 0
-    repo = model_name if "/" in model_name else f"sentence-transformers/{model_name}"
-    return missing_bytes(repo, "model.safetensors", 470_000_000)
+    return missing_bytes(_repository(model_name), _WEIGHTS, 470_000_000)
+
+
+_WEIGHTS = "model.safetensors"
+
+
+def _repository(model_name: str) -> str:
+    return model_name if "/" in model_name else f"sentence-transformers/{model_name}"
 
 
 def cluster_texts(
@@ -104,12 +113,16 @@ def _cluster(
     if len(present) < max(min_cluster_size, 3):
         return TextClusterResult(cluster_ids=cluster_ids, n_clusters=0, n_noise=len(values))
 
+    checkpoint(note=tr("progress.loading_model"))
     sentence_transformers, umap, hdbscan = _lazy_imports()
 
     corpus = [t for _, t in present]
-    embeddings = _load_model(sentence_transformers, model_name).encode(
-        corpus, show_progress_bar=False, normalize_embeddings=True
-    )
+    checkpoint()
+    model = _load_model(sentence_transformers, model_name)
+    checkpoint(0.0, tr("progress.reading_answers"))
+    _watch(model, len(corpus))
+    embeddings = model.encode(corpus, show_progress_bar=False, normalize_embeddings=True)
+    checkpoint(_READING_SHARE, tr("progress.finding_themes"))
 
     # UMAP needs n_neighbors < n_samples and n_components < n_samples; clamp for small columns.
     n_samples = len(corpus)
@@ -122,6 +135,7 @@ def _cluster(
             random_state=random_state,
         )
         reduced = reducer.fit_transform(embeddings)
+        checkpoint(0.95)
 
     labels = hdbscan.HDBSCAN(min_cluster_size=min_cluster_size, metric="euclidean").fit_predict(
         reduced
@@ -133,6 +147,21 @@ def _cluster(
     distinct = {c for c in cluster_ids if c != _NOISE}
     n_noise = sum(1 for c in cluster_ids if c == _NOISE)
     return TextClusterResult(cluster_ids=cluster_ids, n_clusters=len(distinct), n_noise=n_noise)
+
+
+# Reading the answers takes this share of the time, roughly; the rest cannot be measured.
+_READING_SHARE = 0.6
+_ANSWERS_AT_ONCE = 32  # what sentence-transformers does by default
+
+
+def _watch(model: object, answers: int) -> None:
+    """Report progress before each group of answers the model reads."""
+    if not hasattr(model, "register_forward_pre_hook"):
+        return
+    groups = -(-answers // _ANSWERS_AT_ONCE)
+    done = count()
+    model.register_forward_pre_hook(
+        lambda _module, _inputs: checkpoint(_READING_SHARE * next(done) / groups))
 
 
 def samples_by_cluster(
@@ -170,6 +199,7 @@ def label_clusters(
     themes = list(samples.items())
     # Several themes at once: faster, and the model can tell them apart in the names it gives.
     for start in range(0, len(themes), _THEMES_PER_REQUEST):
+        checkpoint(start / len(themes), tr("progress.naming_themes"))
         part = themes[start:start + _THEMES_PER_REQUEST]
         text = "\n\n".join(
             f"[{cid}]\n" + "\n".join(f"- {_shorten(e)}" for e in examples[:max_samples])
@@ -179,6 +209,7 @@ def label_clusters(
             reply = client.chat(
                 [{"role": "system", "content": system}, {"role": "user", "content": text}],
                 think=False,
+                cancelled=is_cancelled,
             )
         except LLMError as exc:
             on_error(str(exc))
@@ -233,6 +264,8 @@ def _load_model(sentence_transformers, model_name: str):  # noqa: ANN001, ANN202
     try:
         return sentence_transformers.SentenceTransformer(model_name, local_files_only=True)
     except OSError:
+        fetch(_repository(model_name), _WEIGHTS)
+        checkpoint(note=tr("progress.loading_model"))
         return sentence_transformers.SentenceTransformer(model_name)
 
 

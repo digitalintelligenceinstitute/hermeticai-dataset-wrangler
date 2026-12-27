@@ -147,6 +147,7 @@ class LocalEngine:
         self.url = ""
         self._context = 0
         self._ready = False
+        self._used = 0.0  # when the last answer ended
         self._stopped = threading.Event()
         self._starting = threading.Lock()
         self._process: subprocess.Popen[bytes] | None = None
@@ -171,6 +172,23 @@ class LocalEngine:
                 self._launch(context)
             if not self._ready:
                 self._wait(cancelled)
+
+    @property
+    def loaded_model(self) -> str:
+        """The name of the model that takes up memory right now, if any."""
+        idle = time.monotonic() - self._used > _IDLE_SECONDS  # it has let go of the memory itself
+        if self._model is None or idle or not self.is_ready():
+            return ""
+        return LocalModel(self._model, 0).name
+
+    def used(self) -> None:
+        """Note that the model has just been busy; its idle time begins now."""
+        self._used = time.monotonic()
+
+    def unload(self) -> None:
+        """Free the memory. The next question loads the model again."""
+        with self._starting:
+            self._end_process()
 
     def stop(self) -> None:
         self._stopped.set()
@@ -225,6 +243,7 @@ class LocalEngine:
             try:
                 if httpx.get(health, timeout=patience, trust_env=False).status_code == 200:
                     self._ready = True
+                    self.used()
                     return
             except httpx.HTTPError:
                 pass  # not listening yet

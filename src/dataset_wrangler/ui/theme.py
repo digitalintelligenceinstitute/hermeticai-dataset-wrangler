@@ -274,6 +274,11 @@ QPushButton {{
 QPushButton:hover {{ border-color: {pal.accent}; color: {pal.accent_bright}; }}
 QPushButton:pressed {{ background: {_rgba(pal, 0.12)}; }}
 QPushButton:disabled {{ color: {pal.muted_disabled}; border-color: {line}; }}
+QPushButton#smallButton {{ padding: 3px 12px; border-radius: 6px; }}
+QPushButton#example {{
+    text-align: left; font-weight: 400; padding: 7px 12px; border-color: {line}; color: {pal.text};
+}}
+QPushButton#example:hover {{ border-color: {pal.accent}; color: {pal.accent_bright}; }}
 QPushButton[primary="true"] {{ background: {pal.accent}; color: {pal.on_accent}; border: none; }}
 QPushButton[primary="true"]:hover {{ background: {pal.accent_bright}; }}
 QPushButton[primary="true"]:disabled {{ background: {_rgba(pal, 0.25)}; color: {pal.muted}; }}
@@ -358,6 +363,13 @@ QScrollBar::handle:horizontal {{ background: {_rgba(pal, 0.30)}; border-radius: 
 QScrollBar::handle:horizontal:hover {{ background: {_rgba(pal, 0.50)}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+
+/* Progress */
+QProgressBar {{
+    background: {pal.input}; border: 1px solid {line_strong}; border-radius: 6px;
+    height: 16px; text-align: center; color: {pal.heading}; font-size: {max(10, font_px - 2)}px;
+}}
+QProgressBar::chunk {{ background: {_rgba(pal, 0.45)}; border-radius: 5px; }}
 
 /* Status bar & tooltips */
 QStatusBar {{ background: {pal.bg}; color: {pal.muted}; border-top: 1px solid {line}; }}

@@ -37,11 +37,7 @@ def test_tabfm_runs_in_a_format_the_processor_knows(monkeypatch) -> None:
 
     calls = []
     monkeypatch.setattr(tabfm.tabfm_v1_0_0_pytorch, "load", lambda **k: calls.append(k) or "weights")
-    backends._load_tabfm_weights.cache_clear()
-    try:
-        assert backends._load_tabfm_weights("regression") == "weights"
-    finally:
-        backends._load_tabfm_weights.cache_clear()
+    assert backends._load_tabfm_weights("regression") == "weights"
     assert calls == [{"model_type": "regression", "dtype": None, "use_cache": False}]
     assert "dtype=None" in AIImpute("a", "tabfm").to_polars()  # the script gives the same values
 

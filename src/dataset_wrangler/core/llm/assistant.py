@@ -93,14 +93,20 @@ class Assistant:
         profile: DatasetProfile | None = None,
         history: list[dict[str, str]] | None = None,
         cancelled: Callable[[], bool] = lambda: False,
+        on_text: Callable[[str], None] = lambda text: None,
     ) -> AssistantReply:
-        """Send a message and parse the reply into prose + proposed commands."""
+        """Send a message and parse the reply into prose + proposed commands.
+
+        ``on_text`` gets what the model has written so far; :func:`readable_part` makes it fit to show.
+        """
         messages = self.build_messages(user_message, profile=profile, history=history)
-        reply = self.parse_reply(self._client.chat(messages, cancelled=cancelled))
+        reply = self.parse_reply(
+            self._client.chat(messages, cancelled=cancelled, on_text=on_text))
         if reply.unusable:  # once more; models usually get it right the second time
             messages += [{"role": "assistant", "content": reply.raw},
                          {"role": "user", "content": REPAIR_REQUEST}]
-            reply = self.parse_reply(self._client.chat(messages, cancelled=cancelled))
+            reply = self.parse_reply(
+                self._client.chat(messages, cancelled=cancelled, on_text=on_text))
         if profile is not None:
             changed: set[str] = set()  # the profile no longer describes these columns
             for proposal in reply.proposed:

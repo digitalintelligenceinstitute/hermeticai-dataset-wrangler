@@ -37,6 +37,27 @@ def looks_like_json(raw: str) -> bool:
     return "```json" in raw or raw.lstrip().startswith("{") or '"commands"' in raw
 
 
+_MESSAGE_SO_FAR = re.compile(r'"message"\s*:\s*"((?:[^"\\]|\\.)*)')
+
+
+def readable_part(raw: str) -> tuple[str, bool]:
+    """What can be shown of an answer that is still being written, and whether it is a proposal.
+
+    A proposal is JSON; of that, only the explanation in ``"message"`` is meant for the reader.
+    """
+    if not looks_like_json(raw):
+        return raw.rstrip("`").rstrip(), False  # the backticks may turn out to open a proposal
+    before = re.split(r"```|\{", raw, maxsplit=1)[0].strip()
+    message = _MESSAGE_SO_FAR.search(raw)
+    text = ""
+    if message:
+        try:
+            text = json.loads(f'"{message.group(1)}"', strict=False)
+        except json.JSONDecodeError:  # cut off inside an escape sequence
+            text = message.group(1)
+    return "\n\n".join(part for part in (before, text) if part), True
+
+
 def _escape_inner_quotes(text: str) -> str:
     """Escape the quotation marks that cannot be the end of the text they stand in."""
     out: list[str] = []

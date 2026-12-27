@@ -33,7 +33,7 @@ def panel(app):
         "first": ["p", "q", "r"] * 4,
         "city": ["Boston", "boston", "Bostn"] * 4,
     })))
-    panel = QualityPanel(session)
+    panel = QualityPanel(session, run=lambda *args, **kwargs: True)
     panel.refresh_columns()
     panel.emitted = []
     panel.command_approved.connect(panel.emitted.append)

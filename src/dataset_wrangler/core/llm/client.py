@@ -62,7 +62,17 @@ class LLMClient:
     @property
     def loads_model_first(self) -> bool:
         """True when the next answer has to wait until the model has been loaded."""
-        return self._engine is not None and not self._engine.is_ready()
+        return self._engine is not None and not self._engine.loaded_model
+
+    @property
+    def loaded_model(self) -> str:
+        """The name of the model this program keeps in memory at the moment, if any."""
+        return self._engine.loaded_model if self._engine is not None else ""
+
+    def unload(self) -> None:
+        """Free the memory of a model this program runs; the next question loads it again."""
+        if self._engine is not None:
+            self._engine.unload()
 
     def close(self) -> None:
         """Free the memory of a model this program runs. The client cannot be used afterwards."""
@@ -124,6 +134,7 @@ class LLMClient:
         *,
         think: bool = True,
         cancelled: Callable[[], bool] = lambda: False,
+        on_text: Callable[[str], None] = lambda text: None,
     ) -> str:
         """Return a single, complete assistant message.
 
@@ -133,6 +144,7 @@ class LLMClient:
         The answer is read piece by piece, for two reasons: the time limit then applies to a server
         that has stopped responding, not to a slow one that is still writing, and closing the
         stream when ``cancelled`` turns true makes the server stop working on the answer.
+        ``on_text`` gets everything written so far each time there is more.
         """
         parts: list[str] = []
         cut_off = False
@@ -148,10 +160,14 @@ class LLMClient:
                     for choice in chunk.choices[:1]:
                         parts.append((choice.delta.content if choice.delta else None) or "")
                         cut_off = cut_off or choice.finish_reason == "length"
+                    on_text(_THINKING.sub("", "".join(parts)).lstrip())
         except LLMError:
             raise
         except Exception as exc:
             raise self._explained(exc) from exc
+        finally:
+            if self._engine is not None:
+                self._engine.used()
         text = _THINKING.sub("", "".join(parts)).strip()
         # Half a sentence can still be read; half a proposal cannot be used.
         if cut_off and (not text or looks_like_json(text)):

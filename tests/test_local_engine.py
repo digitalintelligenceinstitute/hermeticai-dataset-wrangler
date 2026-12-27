@@ -193,6 +193,20 @@ def test_the_model_is_started_once_and_ends_with_the_client(client) -> None:
         client.chat(ASK)
 
 
+def test_the_memory_can_be_freed_between_two_questions(client, monkeypatch) -> None:
+    assert client.loaded_model == ""
+    written = []
+    first = client.chat(ASK, on_text=written.append)
+    assert written[-1] == first and client.loaded_model == "model"
+    client.unload()
+    assert client.loaded_model == "" and client.loads_model_first
+    assert not _alive(int(first.split()[0]))
+    assert client.chat(ASK) != first  # loaded again
+    # After a while without questions the engine lets go of the memory by itself.
+    monkeypatch.setattr(local_engine, "_IDLE_SECONDS", -1)
+    assert client.loaded_model == ""
+
+
 def test_strangers_cannot_use_the_model(client) -> None:
     client.chat(ASK)
     url = client._engine.url + "/chat/completions"
