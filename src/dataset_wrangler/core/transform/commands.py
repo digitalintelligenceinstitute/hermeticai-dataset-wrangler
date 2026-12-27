@@ -911,9 +911,10 @@ class NumericToDatetime(Command):
 class TextClusterCommand(Command):
     """Cluster the free-text responses in a column into themes.
 
-    Adds an integer ``<column>_cluster_id`` column (``-1`` = uncategorised). If a ``labels`` map is
-    supplied (typically produced by the optional LLM labeller), an additional
-    ``<column>_cluster_label`` column is added. Other answers form other themes under the same
+    Adds the number of the theme (``-1`` = none) as column ``into``. If a ``labels`` map is supplied
+    (typically produced by the optional LLM labeller), ``into`` holds the names of the themes and
+    ``<into>_no`` their numbers. Without ``into``, as in steps saved by earlier versions, the columns
+    are called ``<column>_cluster_id`` and ``<column>_cluster_label``. Other answers form other themes under the same
     numbers, so the labels are only used for the answers they were made for (``labels_for``); when a
     saved pipeline runs on new data, the themes are called "Theme 1", "Theme 2" … instead.
 
@@ -932,8 +933,10 @@ class TextClusterCommand(Command):
         model_name: str = DEFAULT_MODEL,
         labels: dict[int, str] | None = None,
         labels_for: str | None = None,
+        into: str | None = None,
     ) -> None:
         self.labels_for = labels_for  # recorded on first apply
+        self.into = into or None
         self.column = column
         self.min_cluster_size = min_cluster_size
         self.model_name = model_name
@@ -941,10 +944,24 @@ class TextClusterCommand(Command):
         self.labels = {int(k): v for k, v in labels.items()} if labels else None
         self._n_themes: int | None = None
 
+    @property
+    def _number_column(self) -> str:
+        if self.into is None:
+            return f"{self.column}_cluster_id"
+        return f"{self.into}_no" if self.labels else self.into
+
+    @property
+    def _name_column(self) -> str:
+        return f"{self.column}_cluster_label" if self.into is None else self.into
+
     def download_bytes(self, dataset: Dataset) -> int:
         return download_bytes(self.model_name)
 
     def apply(self, dataset: Dataset) -> Dataset:
+        if self.into is not None:
+            for name in {self._number_column, *([self.into] if self.labels else [])}:
+                if name in dataset.columns:  # before minutes of work are wasted
+                    raise ValueError(tr("error.duplicate_column", column=name))
         indexed = dataset.frame.with_row_index(_TC_ROW_ID)
         collected = indexed.select([_TC_ROW_ID, self.column]).collect()
 
@@ -955,7 +972,7 @@ class TextClusterCommand(Command):
         )
         self._n_themes = result.n_clusters
 
-        id_col = f"{self.column}_cluster_id"
+        id_col = self._number_column
         data: dict[str, object] = {
             _TC_ROW_ID: collected.get_column(_TC_ROW_ID),
             id_col: pl.Series(id_col, result.cluster_ids, dtype=pl.Int32),
@@ -966,7 +983,7 @@ class TextClusterCommand(Command):
             names, numbered = self._names()
             if answers != self.labels_for:
                 names = {-1: names[-1]}
-            data[f"{self.column}_cluster_label"] = [
+            data[self._name_column] = [
                 names.get(cid) or numbered.format(n=cid + 1) for cid in result.cluster_ids
             ]
         additions = pl.DataFrame(data)
@@ -1023,24 +1040,24 @@ class TextClusterCommand(Command):
         code = self._cluster_code(f"{frame_var}[{self.column!r}].to_list()")
         code += (
             f"{frame_var} = {frame_var}.with_columns("
-            f"pl.Series({self.column + '_cluster_id'!r}, _ids, dtype=pl.Int32))"
+            f"pl.Series({self._number_column!r}, _ids, dtype=pl.Int32))"
         )
         if self.labels:
             code += (
                 f"\n{self._label_code()}"
                 f"{frame_var} = {frame_var}.with_columns(pl.Series("
-                f"{self.column + '_cluster_label'!r}, _names))"
+                f"{self._name_column!r}, _names))"
             )
         return code
 
     def to_pandas(self, frame_var: str = "df") -> str:
         c = f"{frame_var}[{self.column!r}]"
         code = self._cluster_code(f"{c}.astype('object').where({c}.notna(), None)")
-        code += f"{frame_var}[{self.column + '_cluster_id'!r}] = _ids"
+        code += f"{frame_var}[{self._number_column!r}] = _ids"
         if self.labels:
             code += (
                 f"\n{self._label_code()}"
-                f"{frame_var}[{self.column + '_cluster_label'!r}] = _names"
+                f"{frame_var}[{self._name_column!r}] = _names"
             )
         return code
 
@@ -1051,6 +1068,7 @@ class TextClusterCommand(Command):
             "model_name": self.model_name,
             "labels": self.labels,
             "labels_for": self.labels_for,
+            "into": self.into,
         }
 
     @classmethod
@@ -1061,4 +1079,5 @@ class TextClusterCommand(Command):
             model_name=params.get("model_name", DEFAULT_MODEL),
             labels=params.get("labels"),
             labels_for=params.get("labels_for"),
+            into=params.get("into"),
         )

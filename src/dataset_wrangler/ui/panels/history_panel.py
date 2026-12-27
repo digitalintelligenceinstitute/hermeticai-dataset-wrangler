@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from dataset_wrangler.core.history import History
 from dataset_wrangler.core.i18n import tr
+from dataset_wrangler.ui import theme
 
 
 class HistoryPanel(QWidget):
@@ -58,14 +59,14 @@ class HistoryPanel(QWidget):
         entries = history.entries()
         if not entries:
             placeholder = QListWidgetItem(tr("history.empty"))
-            placeholder.setForeground(QColor("gray"))
+            placeholder.setForeground(QColor(theme.current().muted))
             self._list.addItem(placeholder)
 
         for i, entry in enumerate(entries):
             item = QListWidgetItem(f"{i + 1}. {entry.description}")
             if i > history.cursor:
                 # Redoable 'future' step — show greyed out.
-                item.setForeground(QColor("gray"))
+                item.setForeground(QColor(theme.current().muted))
             self._list.addItem(item)
 
         self._undo_btn.setEnabled(history.can_undo())

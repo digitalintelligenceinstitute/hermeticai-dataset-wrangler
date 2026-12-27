@@ -86,7 +86,7 @@ def test_steps_are_described_in_the_chosen_language(command, english, turkish) -
 
 def test_counts_and_types_are_written_for_the_reader() -> None:
     assert grouped(1234567) == "1,234,567"
-    assert type_term("Int64") == "int" and type_term("List(Int64)") == "List(Int64)"
+    assert type_term("Int64") == "int" and type_term("Unheard(Of)") == "Unheard(Of)"
     set_language("tr")
     assert grouped(1500) == "1\u00a0500" and grouped(999) == "999"  # "1,500" would read as 1.5
     assert type_term("Datetime(time_unit='us', time_zone=None)") == "tarih/saat"

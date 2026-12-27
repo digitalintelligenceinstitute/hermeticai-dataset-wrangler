@@ -11,6 +11,8 @@ the app produced. Keep each pair in step: ``tests/test_codegen_equivalence.py`` 
 
 from __future__ import annotations
 
+import unicodedata
+
 import polars as pl
 
 # How many non-null values are inspected when guessing a column's convention.
@@ -223,6 +225,13 @@ def datetime_code_pandas(
 _TURKISH_LETTERS = "[İıĞğŞş]"
 # A caseless letter standing in for "i that must become İ" while words are being title-cased.
 _DOTTED_I_MARK = "\ua7f7"
+
+
+def fold(text: str) -> str:
+    """``text`` reduced to what matters when searching: no case, accents, or dotless i."""
+    text = text.replace("İ", "i").replace("I", "i").casefold().replace("ı", "i")
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(letter for letter in decomposed if not unicodedata.combining(letter))
 
 
 def looks_turkish(values: pl.Series) -> bool:

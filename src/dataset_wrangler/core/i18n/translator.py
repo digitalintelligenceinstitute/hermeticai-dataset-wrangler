@@ -14,6 +14,9 @@ from pathlib import Path
 _LOCALES_DIR = Path(__file__).resolve().parents[2] / "locales"
 _DEFAULT_LANG = "en"
 
+#: What each language calls itself.
+LANGUAGE_NAMES = {"en": "English", "tr": "Türkçe"}
+
 
 @lru_cache(maxsize=None)
 def _load_locale(lang: str) -> dict[str, str]:
@@ -60,6 +63,36 @@ class Translator:
                 return text
         return text
 
+    def grouped(self, number: int) -> str:
+        """A count for reading: 12,345 in English, 12 345 in Turkish.
+
+        In Turkish a comma would be read as a decimal separator. Decimals are written with a point
+        in both languages, as in the table, in filters and in exported files.
+        """
+        text = f"{number:,}"
+        return text.replace(",", "\u00a0") if self._lang == "tr" else text
+
+    def term(self, code: str) -> str:
+        """The word for a technical code such as ``median`` (the code itself if unknown)."""
+        text = self.gettext(f"term.{code}")
+        return code if text == f"term.{code}" else text
+
+    def type_term(self, dtype: object) -> str:
+        """The everyday name of a Polars type, e.g. "whole number" for ``Int64``."""
+        name = str(dtype)
+        for starts, code in _TYPE_CODES:
+            if name.startswith(starts):
+                return self.term(code)
+        return name
+
+
+# The beginning of a Polars type name -> the code of its everyday name.
+_TYPE_CODES = (
+    (("Int", "UInt"), "int"), (("Float", "Decimal"), "float"), (("String",), "string"),
+    (("Boolean",), "bool"), (("Datetime",), "datetime"), (("Date",), "date"),
+    (("Categorical", "Enum"), "categorical"), (("Time",), "time"), (("Duration",), "duration"),
+    (("Null",), "empty"), (("List", "Array", "Struct"), "nested"), (("Binary", "Object"), "binary"),
+)
 
 _translator = Translator(_DEFAULT_LANG)
 
@@ -80,28 +113,15 @@ def tr(key: str, /, **params: object) -> str:
 
 
 def grouped(number: int) -> str:
-    """A count for reading: 12,345 in English, 12 345 in Turkish.
-
-    In Turkish a comma would be read as a decimal separator, and a point would clash with the
-    statistics, which are written with a decimal point.
-    """
-    text = f"{number:,}"
-    return text.replace(",", "\u00a0") if _translator.language == "tr" else text
+    """:meth:`Translator.grouped` in the active language."""
+    return _translator.grouped(number)
 
 
 def type_term(dtype: object) -> str:
-    """The everyday name of a Polars type, e.g. "whole number" for ``Int64``."""
-    name = str(dtype)
-    for starts, code in ((("Int", "UInt"), "int"), (("Float", "Decimal"), "float"),
-                         (("String",), "string"), (("Boolean",), "bool"),
-                         (("Datetime",), "datetime"), (("Date",), "date"),
-                         (("Categorical", "Enum"), "categorical")):
-        if name.startswith(starts):
-            return term(code)
-    return name
+    """:meth:`Translator.type_term` in the active language."""
+    return _translator.type_term(dtype)
 
 
 def term(code: str) -> str:
-    """The word for a technical code such as ``median`` or ``iqr`` (the code itself if unknown)."""
-    text = _translator.gettext(f"term.{code}")
-    return code if text == f"term.{code}" else text
+    """:meth:`Translator.term` in the active language."""
+    return _translator.term(code)

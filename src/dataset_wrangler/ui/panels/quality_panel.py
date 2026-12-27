@@ -14,7 +14,6 @@ from PySide6.QtCore import QEvent, QObject, QSize, Qt, QThreadPool, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDoubleSpinBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -60,7 +59,14 @@ from dataset_wrangler.core.transform.reshape_commands import (
 )
 from dataset_wrangler.ui.dialogs.download_question import allow_download
 from dataset_wrangler.ui.session import Session
-from dataset_wrangler.ui.widgets import CollapsibleSection, code_combo, keep_narrow, repopulate
+from dataset_wrangler.ui.widgets import (
+    CollapsibleSection,
+    NameField,
+    code_combo,
+    free_name,
+    keep_narrow,
+    repopulate,
+)
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
 
 # Text-cleaning operations offered as checkboxes (order preserved on apply).
@@ -208,9 +214,9 @@ class QualityPanel(QWidget):
 
         row = QHBoxLayout()
         self._cluster_column = keep_narrow(QComboBox())
-        self._cluster_threshold = QDoubleSpinBox()
-        self._cluster_threshold.setRange(50.0, 100.0)
-        self._cluster_threshold.setValue(90.0)
+        self._cluster_threshold = QSpinBox()
+        self._cluster_threshold.setRange(50, 100)
+        self._cluster_threshold.setValue(90)
         self._cluster_threshold.setSuffix(" %")
         row.addWidget(QLabel(tr("profile.column")))
         row.addWidget(self._cluster_column, 1)
@@ -413,36 +419,59 @@ class QualityPanel(QWidget):
         row = QHBoxLayout()
         self._enc_column = keep_narrow(QComboBox())
         self._enc_op = QComboBox()
-        # (label, factory taking the column name -> Command)
-        self._enc_ops: dict[str, Any] = {
-            tr("quality.enc_label"): lambda c: LabelEncode(c, into=f"{c}_code"),
-            tr("quality.enc_onehot"): lambda c: OneHotEncode(c),
-            tr("quality.enc_bin_width"): lambda c: Bin(c, "width", 4, into=f"{c}_bin"),
-            tr("quality.enc_bin_quantile"): lambda c: Bin(c, "quantile", 4, into=f"{c}_bin"),
-            tr("quality.enc_normalize"): lambda c: Normalize(c, into=f"{c}_norm"),
-            tr("quality.enc_standardize"): lambda c: Standardize(c, into=f"{c}_z"),
-            tr("quality.enc_rank"): lambda c: Rank(c, into=f"{c}_rank"),
+        # label -> (what the name of the new column ends in, factory: column, new name -> Command)
+        self._enc_ops: dict[str, tuple[str, Any]] = {
+            tr("quality.enc_label"): (
+                tr("quality.name_code"), lambda c, into: LabelEncode(c, into=into)),
+            tr("quality.enc_onehot"): ("", lambda c, _: OneHotEncode(c)),  # one column per value
+            tr("quality.enc_bin_width"): (
+                tr("quality.name_bin"), lambda c, into: Bin(c, "width", 4, into=into)),
+            tr("quality.enc_bin_quantile"): (
+                tr("quality.name_bin"), lambda c, into: Bin(c, "quantile", 4, into=into)),
+            tr("quality.enc_normalize"): ("_norm", lambda c, into: Normalize(c, into=into)),
+            tr("quality.enc_standardize"): ("_z", lambda c, into: Standardize(c, into=into)),
+            tr("quality.enc_rank"): (
+                tr("quality.name_rank"), lambda c, into: Rank(c, into=into)),
         }
         self._enc_op.addItems(list(self._enc_ops))
+        self._enc_into = NameField()
+        self._enc_column.currentIndexChanged.connect(self._propose_names)
+        self._enc_op.currentIndexChanged.connect(self._propose_names)
         row.addWidget(QLabel(tr("profile.column")))
         row.addWidget(self._enc_column, 1)
         v.addLayout(row)
+        v.addWidget(keep_narrow(self._enc_op))
         row = QHBoxLayout()
-        row.addWidget(keep_narrow(self._enc_op), 1)
+        row.addWidget(QLabel(tr("steps.new_name")))
+        row.addWidget(self._enc_into, 1)
         apply_btn = QPushButton(tr("assistant.apply"))
         apply_btn.clicked.connect(self._apply_encode)
         row.addWidget(apply_btn)
         v.addLayout(row)
-        hint = QLabel(tr("quality.encode_hint"))
-        hint.setWordWrap(True)
-        v.addWidget(hint)
+        self._enc_hint = QLabel(tr("quality.encode_hint"))
+        self._enc_hint.setWordWrap(True)
+        v.addWidget(self._enc_hint)
         return box
+
+    def _propose_names(self) -> None:
+        """Suggest names for new columns that fit the chosen column and are not taken."""
+        taken = self._session.dataset.columns if self._session.dataset is not None else []
+        ending, _ = self._enc_ops[self._enc_op.currentText()]
+        self._enc_into.setEnabled(bool(ending))
+        column = self._enc_column.currentText()
+        self._enc_into.propose(free_name(column + ending, taken) if column and ending else "")
+        column = self._tc_column.currentText()
+        self._tc_into.propose(free_name(column + tr("quality.name_theme"), taken) if column else "")
 
     def _apply_encode(self) -> None:
         column = self._enc_column.currentText()
-        factory = self._enc_ops.get(self._enc_op.currentText())
-        if column and factory is not None:
-            self.command_approved.emit(factory(column))
+        if not column or self._session.dataset is None:
+            return
+        ending, make = self._enc_ops[self._enc_op.currentText()]
+        problem = self._enc_into.problem(self._session.dataset.columns) if ending else ""
+        self._enc_hint.setText(problem or tr("quality.encode_hint"))
+        if not problem:
+            self.command_approved.emit(make(column, self._enc_into.name()))
 
     # -- smart (model-based) imputation UI ------------------------------------------------
 
@@ -499,6 +528,12 @@ class QualityPanel(QWidget):
         row.addWidget(self._tc_label)
         row.addStretch(1)
         v.addLayout(row)
+        self._tc_into = NameField()
+        self._tc_column.currentIndexChanged.connect(self._propose_names)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("steps.new_name")))
+        row.addWidget(self._tc_into, 1)
+        v.addLayout(row)
         row = QHBoxLayout()
         row.addStretch(1)
         self._tc_run = QPushButton(tr("quality.tc_run"))
@@ -514,10 +549,14 @@ class QualityPanel(QWidget):
         column = self._tc_column.currentText()
         if not column or self._session.dataset is None:
             return
-        mcs = self._tc_min.value()
+        problem = self._tc_into.problem(self._session.dataset.columns)
+        self._tc_hint.setText(problem or tr("quality.tc_hint"))
+        if problem:
+            return
+        mcs, into = self._tc_min.value(), self._tc_into.name()
         if not self._tc_label.isChecked():
             # Ids only — the command clusters on apply.
-            self.command_approved.emit(TextClusterCommand(column, mcs))
+            self.command_approved.emit(TextClusterCommand(column, mcs, into=into))
             return
         if not allow_download(download_bytes(), self):
             return
@@ -540,18 +579,18 @@ class QualityPanel(QWidget):
 
         worker = CallableWorker(task)
         worker.signals.finished.connect(
-            lambda found: self._on_labels_ready(column, mcs, *found)
+            lambda found: self._on_labels_ready(column, mcs, into, *found)
         )
         worker.signals.failed.connect(self._on_textcluster_failed)
         run_worker(worker, self._pool)
 
     def _on_labels_ready(
-        self, column: str, mcs: int, labels: dict[int, str], problem: str
+        self, column: str, mcs: int, into: str, labels: dict[int, str], problem: str
     ) -> None:
         self._tc_run.setEnabled(True)
         self._tc_hint.setText(
             tr("quality.tc_unlabelled", error=problem) if problem else tr("quality.tc_hint"))
-        self.command_approved.emit(TextClusterCommand(column, mcs, labels=labels or None))
+        self.command_approved.emit(TextClusterCommand(column, mcs, labels=labels or None, into=into))
 
     def _on_textcluster_failed(self, error: str) -> None:
         self._tc_run.setEnabled(True)
@@ -589,6 +628,11 @@ class QualityPanel(QWidget):
         ):
             repopulate(combo, names)
         self._suggest_datetime_source()
+        # A name of the user's own that now exists has served its purpose.
+        for field in (self._enc_into, self._tc_into):
+            if field.name() in schema:
+                field.forget()
+        self._propose_names()
         # Free-text clustering needs the optional embedding libraries.
         if not text_clustering_available():
             self._tc_run.setEnabled(False)

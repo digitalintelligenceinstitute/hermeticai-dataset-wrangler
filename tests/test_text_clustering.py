@@ -94,6 +94,25 @@ def test_labels_add_label_column(survey: Dataset) -> None:
     ]
 
 
+def test_new_columns_have_the_chosen_name(survey: Dataset) -> None:
+    numbered = TextClusterCommand("answer", 2, into="theme").apply(survey).collect()
+    assert numbered.columns[-1] == "theme" and numbered["theme"].to_list() == [0, 0, 1, 1, -1, -1]
+    command = TextClusterCommand("answer", 2, labels={0: "Price"}, into="theme")
+    named = command_from_dict(command.to_dict()).apply(survey).collect()
+    assert named.columns[-2:] == ["theme_no", "theme"]
+    assert named["theme"].to_list()[:3] == ["Price", "Price", "Theme 2"]
+    for code in (command.to_polars(), command.to_pandas()):
+        assert "'theme_no'" in code and "'theme'" in code and "cluster_id" not in code
+    with pytest.raises(ValueError, match='"id"'):
+        TextClusterCommand("answer", 2, into="id").apply(survey)
+
+
+def test_steps_saved_by_earlier_versions_keep_their_names(survey: Dataset) -> None:
+    saved = {"op": "text_cluster", "params": {"column": "answer", "labels": {"0": "Price"}}}
+    result = command_from_dict(saved).apply(survey).collect()
+    assert result.columns[-2:] == ["answer_cluster_id", "answer_cluster_label"]
+
+
 def test_serialisation_round_trip() -> None:
     cmd = TextClusterCommand("answer", 4, labels={0: "A", 1: "B"})
     rebuilt = command_from_dict(cmd.to_dict())

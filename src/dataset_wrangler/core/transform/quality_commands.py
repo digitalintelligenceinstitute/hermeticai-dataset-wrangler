@@ -7,6 +7,7 @@ imported.
 
 from __future__ import annotations
 
+import re
 from typing import Any, ClassVar
 
 import polars as pl
@@ -232,12 +233,48 @@ class HandleOutliers(Command):
         )
 
 
+_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")
+_BOOLEANS = {"true": True, "false": False}
+#: How Polars writes a point in time as text, in its own spelling of the format.
+_TIME_FORMAT = "%Y-%m-%d %H:%M:%S%.f"
+
+
+def _number(text: str) -> int | float | None:
+    """The number ``text`` spells, as a whole number where it is one; None for anything else."""
+    text = text.strip()
+    if not _NUMBER.fullmatch(text):
+        return None
+    try:
+        return int(text)  # exact, so long identifiers keep every digit
+    except ValueError:
+        number = float(text)
+        return int(number) if number.is_integer() else number
+
+
+class _Missing:
+    """Written as ``pd.NA`` in generated code."""
+
+    def __repr__(self) -> str:
+        return "pd.NA"
+
+
+def _holds(dtype: pl.DataType, values: list[object]) -> bool:
+    try:
+        pl.Series(values).cast(dtype, strict=True)
+    except (pl.exceptions.PolarsError, TypeError, OverflowError):
+        return False
+    return True
+
+
 @register_command
 class RemapValues(Command):
     """Replace specific values in a column via an explicit mapping.
 
     This is how a fuzzy-variant cluster is applied: ``{"new york": "New York", "NEW YORK":
     "New York"}``. Values not in the mapping are left unchanged.
+
+    The mapping is written as text, but the column keeps its type as long as every new value fits
+    it: replacing ``"1"`` by ``"9"`` in a number column gives numbers. It becomes text otherwise.
     """
 
     type_name: ClassVar[str] = "remap_values"
@@ -245,12 +282,61 @@ class RemapValues(Command):
     def __init__(self, column: str, mapping: dict[str, str]) -> None:
         self.column = column
         self.mapping = {str(k): None if v is None else str(v) for k, v in mapping.items()}
+        self._dtype: pl.DataType = pl.String()  # recorded on apply; the exported code needs it
 
     def apply(self, dataset: Dataset) -> Dataset:
         if not self.mapping:
             return dataset
-        expr = pl.col(self.column).cast(pl.String).replace(self.mapping).alias(self.column)
-        return dataset.with_frame(dataset.frame.with_columns(expr))
+        self._dtype = dataset.dtype_of(self.column)
+        target, mapping = self._plan()
+        column = pl.col(self.column)
+        if self._dtype.is_numeric() and target.is_numeric():
+            expr = column.cast(target).replace(mapping)
+        else:
+            expr = column.cast(pl.String).replace(mapping)
+            if target == pl.Boolean:
+                expr = expr == "true"
+            elif target == pl.Datetime:
+                expr = expr.str.to_datetime(_TIME_FORMAT, time_unit=target.time_unit)
+            else:
+                expr = expr.cast(target)
+        return dataset.with_frame(dataset.frame.with_columns(expr.alias(self.column)))
+
+    def _plan(self) -> tuple[pl.DataType, dict[Any, Any]]:
+        """The type of the new column, and the mapping in the values that are compared."""
+        if self._dtype.is_numeric():
+            return self._plan_numbers()
+        mapping = self.mapping
+        if self._dtype == pl.Boolean:
+            mapping = {old.lower(): new and new.lower() if (new or "").lower() in _BOOLEANS else new
+                       for old, new in mapping.items()}
+        new_values = [new for new in mapping.values() if new is not None]
+        if self._dtype == pl.Boolean:
+            fits = all(new in _BOOLEANS for new in new_values)
+        elif self._dtype == pl.Datetime:
+            fits = not new_values and self._dtype.time_zone is None
+        else:
+            fits = self._dtype in (pl.Date, pl.Categorical, pl.Enum) and _holds(
+                self._dtype, new_values)
+        return (self._dtype if fits else pl.String()), mapping
+
+    def _plan_numbers(self) -> tuple[pl.DataType, dict[Any, Any]]:
+        # What is not a number never occurs in the column, so it does not matter what replaces it.
+        numbers = {n: new for old, new in self.mapping.items() if (n := _number(old)) is not None}
+        new = {n: None if value is None else _number(value) for n, value in numbers.items()}
+        if any(new[n] is None and value is not None for n, value in numbers.items()):
+            whole = self._dtype.is_integer()
+            return pl.String(), {str(n if whole else float(n)): v for n, v in numbers.items()}
+        values = [n for n in new.values() if n is not None]
+        candidates: list[pl.DataType] = [self._dtype, pl.Float64()]
+        if self._dtype.is_integer():
+            all_whole = all(isinstance(n, int) for n in values)
+            candidates = [self._dtype, pl.Int64(), pl.Float64()] if all_whole else [pl.Float64()]
+            new = {n: value for n, value in new.items() if isinstance(n, int)}
+        target = next(dtype for dtype in candidates
+                      if _holds(dtype, values) and _holds(dtype, list(new)))
+        kind = int if target.is_integer() else float
+        return target, {kind(n): None if v is None else kind(v) for n, v in new.items()}
 
     def describe(self) -> str:
         n = len(self.mapping)
@@ -259,13 +345,42 @@ class RemapValues(Command):
         return tr("step.remap_values", n=n, column=self.column, targets=canon)
 
     def to_polars(self, frame_var: str = "df") -> str:
-        return (
-            f"{frame_var} = {frame_var}.with_columns("
-            f"pl.col({self.column!r}).cast(pl.String).replace({self.mapping!r}).alias({self.column!r}))"
+        target, mapping = self._plan()
+        numbers = self._dtype.is_numeric() and target.is_numeric()
+        replaced = (
+            f"pl.col({self.column!r}).cast(pl.{target if numbers else 'String'})"
+            f".replace({mapping!r})"
         )
+        if target == pl.Boolean:
+            replaced += " == 'true'"
+        elif target == pl.Datetime:
+            replaced += f".str.to_datetime({_TIME_FORMAT!r}, time_unit={target.time_unit!r})"
+        elif not numbers and target != pl.String:
+            replaced += f".cast(pl.{target!r})"
+        return f"{frame_var} = {frame_var}.with_columns(({replaced}).alias({self.column!r}))"
 
     def to_pandas(self, frame_var: str = "df") -> str:
-        return f"{frame_var}[{self.column!r}] = {frame_var}[{self.column!r}].replace({self.mapping!r})"
+        target, mapping = self._plan()
+        column = f"{frame_var}[{self.column!r}]"
+        mapping = {old: _Missing() if new is None else new for old, new in mapping.items()}
+        if self._dtype.is_numeric():
+            kind = "Int64" if (target if target.is_numeric() else self._dtype).is_integer() else (
+                "Float64")
+            text = "" if target.is_numeric() else ".astype('string')"
+            return f"{column} = {column}.astype({kind!r}){text}.replace({mapping!r})"
+        if self._dtype == pl.Boolean:
+            text = f"{column}.astype('string').str.lower().replace({mapping!r})"
+            return f"{column} = {text}" + (
+                f".map({_BOOLEANS!r}).astype('boolean')" if target == pl.Boolean else ""
+            )
+        if self._dtype in (pl.Date, pl.Datetime):
+            fmt = "%Y-%m-%d" if self._dtype == pl.Date else "%Y-%m-%d %H:%M:%S.%f"
+            text = f"pd.to_datetime({column}).dt.strftime({fmt!r}).astype('string').replace({mapping!r})"
+            return f"{column} = " + (text if target == pl.String else f"pd.to_datetime({text})")
+        result = f"{column}.astype('string').replace({mapping!r})"
+        return f"{column} = {result}" + (
+            ".astype('category')" if target in (pl.Categorical, pl.Enum) else ""
+        )
 
     def params(self) -> dict[str, Any]:
         return {"column": self.column, "mapping": self.mapping}

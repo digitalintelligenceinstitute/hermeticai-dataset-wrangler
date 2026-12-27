@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from dataset_wrangler.core.config import AppSettings, LLMSettings
-from dataset_wrangler.core.i18n import available_languages, tr
+from dataset_wrangler.core.i18n import LANGUAGE_NAMES, available_languages, tr
 from dataset_wrangler.core.llm import LLMClient, is_local_address
 from dataset_wrangler.core.llm.local_engine import (
     LocalModel,
@@ -33,9 +33,9 @@ from dataset_wrangler.core.llm.local_engine import (
     find_models,
     suggested_model,
 )
+from dataset_wrangler.ui import theme
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
 
-_LANGUAGE_NAMES = {"en": "English", "tr": "Türkçe"}
 
 
 def _label(model: LocalModel) -> str:
@@ -58,7 +58,7 @@ class SettingsDialog(QDialog):
         general = QFormLayout()
         self._language = QComboBox()
         for code in available_languages():
-            self._language.addItem(_LANGUAGE_NAMES.get(code, code), code)
+            self._language.addItem(LANGUAGE_NAMES.get(code, code), code)
         self._language.setCurrentIndex(max(0, self._language.findData(settings.ui.language)))
         general.addRow(tr("settings.language"), self._language)
         self._confirm = QComboBox()
@@ -147,7 +147,7 @@ class SettingsDialog(QDialog):
         form.addRow(tr("settings.ai_model"), self._model)
         self._warning = QLabel(tr("settings.ai_remote"))
         self._warning.setWordWrap(True)
-        self._warning.setStyleSheet("color: #dd6b20;")
+        self._warning.setStyleSheet(f"color: {theme.current().warning};")
         form.addRow(self._warning)
         return page
 

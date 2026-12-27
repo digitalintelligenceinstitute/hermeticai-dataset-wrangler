@@ -8,12 +8,13 @@ cells show a placeholder until it arrives. Memory stays flat regardless of datas
 from __future__ import annotations
 
 from collections import OrderedDict
+from html import escape
 
 import polars as pl
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 
 from dataset_wrangler.core.engine import Dataset
-from dataset_wrangler.core.i18n import grouped, tr
+from dataset_wrangler.core.i18n import grouped, tr, type_term
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
 
 # How many pages are kept; the least recently used one is dropped first.
@@ -29,6 +30,7 @@ class PolarsTableModel(QAbstractTableModel):
         self._source: Dataset | None = None
         self._schema: dict[str, pl.DataType] = {}
         self._columns: list[str] = []
+        self._labels: dict[str, str] = {}  # the wording of a question, from SPSS or Stata
         self._rows = 0
         self._page_size = 500
         # page number -> column data as Python lists, for fast per-cell access during painting.
@@ -50,6 +52,7 @@ class PolarsTableModel(QAbstractTableModel):
         first: pl.DataFrame,
     ) -> None:
         self.beginResetModel()
+        self._labels = source.variable_labels if source is not None else {}
         self._source, self._schema, self._columns = source, schema, list(schema)
         self._rows, self._page_size = rows, page_size
         self._pages.clear()
@@ -126,19 +129,34 @@ class PolarsTableModel(QAbstractTableModel):
     def headerData(  # noqa: N802
         self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole
     ) -> object:
-        if role == Qt.ItemDataRole.ToolTipRole and orientation == Qt.Orientation.Horizontal:
-            return tr("column.menu_hint")
-        if role != Qt.ItemDataRole.DisplayRole:
+        if orientation == Qt.Orientation.Vertical:
+            return grouped(section + 1) if role == Qt.ItemDataRole.DisplayRole else None
+        if not 0 <= section < len(self._columns):
             return None
-        if orientation == Qt.Orientation.Horizontal:
-            if 0 <= section < len(self._columns):
-                name = self._columns[section]
-                return f"{name}\n{self._schema[name]}"
-            return None
-        return grouped(section + 1)
+        name = self._columns[section]
+        dtype = self._schema[name]
+        if role == Qt.ItemDataRole.DisplayRole:
+            return f"{name}\n{type_term(dtype)}"
+        if role == Qt.ItemDataRole.ToolTipRole:
+            label = self._labels.get(name, "")
+            return "<br>".join([
+                f"<b>{escape(name)}</b>", *([escape(label)] if label else []),
+                f"{type_term(dtype)} ({escape(str(dtype))})", f"<i>{tr('column.menu_hint')}</i>",
+            ])
+        return None
 
     def column_name(self, section: int) -> str:
         return self._columns[section]
+
+    def section_of(self, column: str) -> int:
+        """Where ``column`` is, or -1."""
+        return self._columns.index(column) if column in self._columns else -1
+
+    def longest_values(self, rows: int = 50) -> list[str]:
+        """For each column the longest text among the first ``rows`` rows."""
+        first = self._pages.get(0) or [[] for _ in self._columns]
+        return [max(("" if v is None else str(v) for v in values[:rows]), key=len, default="")
+                for values in first]
 
 
 def _as_lists(frame: pl.DataFrame) -> list[list[object]]:

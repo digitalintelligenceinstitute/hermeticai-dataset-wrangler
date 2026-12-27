@@ -86,6 +86,7 @@ from dataset_wrangler.ui.panels import (
     VizPanel,
 )
 from dataset_wrangler.ui.session import Loaded, Prepared, Session
+from dataset_wrangler.ui.widgets import ColumnFinder, ColumnHeader
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
 
 
@@ -176,13 +177,18 @@ class MainWindow(QMainWindow):
         self._table_view.setModel(self._table_model)
         self._table_view.setSortingEnabled(False)
         self._table_view.setAlternatingRowColors(True)
-        header = self._table_view.horizontalHeader()
-        header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        header.customContextMenuRequested.connect(self._show_column_menu)
+        self._header = ColumnHeader(self._table_view)
+        self._header.menu_requested.connect(self._show_column_menu)
+        self._table_view.setHorizontalHeader(self._header)
         layout.addWidget(self._table_view)
 
+        below = QHBoxLayout()
         self._size_label = QLabel()
-        layout.addWidget(self._size_label)
+        below.addWidget(self._size_label, 1)
+        self._finder = ColumnFinder()
+        self._finder.found.connect(self._show_column)
+        below.addWidget(self._finder)
+        layout.addLayout(below)
 
         self._viz_panel = VizPanel(self.session)
         self._tabs = QTabWidget()
@@ -193,6 +199,7 @@ class MainWindow(QMainWindow):
 
     def _build_panels(self) -> None:
         self._profile_panel = ProfilePanel()
+        self._profile_panel.column_chosen.connect(self._show_column)
         self._history_panel = HistoryPanel()
         self._quality_panel = QualityPanel(self.session)
         self._assistant_panel = AssistantPanel(self.session)
@@ -268,6 +275,11 @@ class MainWindow(QMainWindow):
         redo_action.triggered.connect(self._on_redo)
         edit_menu.addAction(undo_action)
         edit_menu.addAction(redo_action)
+        edit_menu.addSeparator()
+        find_action = QAction(tr("menu.edit.find_column"), self)
+        find_action.setShortcut(QKeySequence.StandardKey.Find)
+        find_action.triggered.connect(self._find_column)
+        edit_menu.addAction(find_action)
 
         for title, entries in (
             ("menu.transform", (
@@ -347,6 +359,12 @@ class MainWindow(QMainWindow):
         theme.apply_theme(app, self.session.settings.ui.theme, self.session.settings.ui.font_size)
         # The brand wordmark colour depends on the theme, so rebuild the corner widget.
         self.menuBar().setCornerWidget(theme.make_brand_widget(), Qt.Corner.TopRightCorner)
+        # These colour single cells and lines themselves, which a style sheet does not reach.
+        if self.session.profile is not None:
+            self._profile_panel.show_profile(self.session.profile)
+        self._history_panel.update_history(self.session.history)
+        self._assistant_panel.restyle()
+        self._header.updateGeometry()
         save_settings(self.session.settings)
 
     def _set_theme(self, name: str) -> None:
@@ -473,6 +491,7 @@ class MainWindow(QMainWindow):
         # Proposals and answers about the previous file do not apply to this one.
         self._assistant_panel.reset()
         self._filter_input.clear()
+        self._header.forget_widths()
         self._refresh_all()
         ov = loaded.profile.overview
         self.statusBar().showMessage(
@@ -638,17 +657,33 @@ class MainWindow(QMainWindow):
             return
         self._apply_steps(commands, review=True)  # nobody has seen these steps yet
 
-    def _show_column_menu(self, position: QPoint) -> None:
-        header = self._table_view.horizontalHeader()
-        section = header.logicalIndexAt(position)
-        if section < 0 or self.session.dataset is None or self._busy:
+    def _show_column_menu(self, section: int, position: QPoint) -> None:
+        if self.session.dataset is None or self._busy:
             return
         menu = build_column_menu(
             self.session, self._table_model.column_name(section), self._apply_command,
             self._use_in_filter, self,
         )
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        menu.popup(header.mapToGlobal(position))
+        menu.popup(position)
+
+    def _find_column(self) -> None:
+        self._tabs.setCurrentIndex(0)
+        self._finder.start()
+
+    def _show_column(self, name: str) -> None:
+        """Bring a column into view and mark it, without moving up or down."""
+        section = self._table_model.section_of(name)
+        if section < 0:
+            return
+        self._tabs.setCurrentIndex(0)
+        row = max(0, self._table_view.rowAt(0))
+        if self._table_model.rowCount():
+            self._table_view.scrollTo(
+                self._table_model.index(row, section), QTableView.ScrollHint.PositionAtCenter)
+            self._table_view.scrollTo(
+                self._table_model.index(row, section), QTableView.ScrollHint.PositionAtTop)
+        self._table_view.selectColumn(section)
 
     def _use_in_filter(self, name: str) -> None:
         text = self._filter_input.text().strip()
@@ -696,6 +731,8 @@ class MainWindow(QMainWindow):
         bars = (self._table_view.horizontalScrollBar(), self._table_view.verticalScrollBar())
         positions = [bar.value() for bar in bars]
         self._table_model.set_dataset(dataset, rows, self.session.settings.ui.table_page_size)
+        self._header.fit(self._table_model.longest_values())
+        self._finder.set_columns(dataset.columns, dataset.variable_labels)
         for bar, position in zip(bars, positions):
             bar.setValue(position)
         self._size_label.setText(
@@ -780,13 +817,13 @@ class MainWindow(QMainWindow):
 
     def _open_codebook(self) -> None:
         if self.session.dataset is None:
-            QMessageBox.information(self, tr("app.title"), tr("history.empty"))
+            QMessageBox.information(self, tr("app.title"), tr("assistant.no_dataset"))
             return
         CodebookDialog(self.session, self).exec()
 
     def _open_validation(self) -> None:
         if self.session.dataset is None:
-            QMessageBox.information(self, tr("app.title"), tr("history.empty"))
+            QMessageBox.information(self, tr("app.title"), tr("assistant.no_dataset"))
             return
         ValidationDialog(self.session, self).exec()
 

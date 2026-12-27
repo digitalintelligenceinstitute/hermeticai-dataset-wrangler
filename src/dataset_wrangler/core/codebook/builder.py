@@ -44,7 +44,8 @@ def build_data_dictionary(dataset: Dataset, profile: DatasetProfile) -> DataDict
         n_columns=profile.overview.n_columns,
         variables=variables,
         generated_at=_dt.date.today().isoformat(),
-        source=str(dataset.source_path) if dataset.source_path else "",
+        # Without its folder: a codebook is published, and paths contain the name of the user.
+        source=dataset.source_path.name if dataset.source_path else "",
     )
 
 

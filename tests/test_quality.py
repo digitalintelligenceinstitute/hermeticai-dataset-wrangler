@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+
 import polars as pl
 import pytest
 
@@ -133,6 +135,32 @@ def test_remap_values_applies_mapping(variants_dataset: Dataset) -> None:
         mapping.update(c.mapping())
     out = RemapValues("city", mapping).apply(variants_dataset).collect()
     assert set(out.get_column("city").unique().to_list()) == {"New York", "Boston"}
+
+
+@pytest.mark.parametrize(("dtype", "mapping", "expected", "values"), [
+    (pl.Int64, {"1": "9"}, pl.Int64, [9, 99, None]),
+    (pl.Int64, {"99": None}, pl.Int64, [1, None, None]),
+    (pl.Float64, {"99": "9"}, pl.Float64, [1.0, 9.0, None]),  # written without the ".0"
+    (pl.Int64, {"1": "1.5"}, pl.Float64, [1.5, 99.0, None]),
+    (pl.Int8, {"1": "300"}, pl.Int64, [300, 99, None]),
+    (pl.Int64, {"1": "bir"}, pl.String, ["bir", "99", None]),
+    (pl.Int64, {"abc": "def"}, pl.Int64, [1, 99, None]),
+])
+def test_replacing_keeps_numbers_numeric_where_the_new_values_fit(
+    dtype, mapping, expected, values
+) -> None:
+    frame = pl.DataFrame({"yaş": pl.Series([1, 99, None], dtype=dtype)})
+    result = RemapValues("yaş", mapping).apply(Dataset.from_frame(frame)).collect()["yaş"]
+    assert (result.dtype, result.to_list()) == (expected, values)
+
+
+def test_replacing_keeps_dates_and_true_false() -> None:
+    frame = pl.DataFrame({"d": [dt.date(1900, 1, 1), dt.date(2020, 5, 1)], "b": [True, False]})
+    dataset = Dataset.from_frame(frame)
+    dataset = RemapValues("d", {"1900-01-01": None}).apply(dataset)
+    dataset = RemapValues("b", {"True": "false"}).apply(dataset)
+    assert dataset.collect().rows() == [(None, False), (dt.date(2020, 5, 1), False)]
+    assert RemapValues("b", {"false": "hayır"}).apply(dataset).dtype_of("b") == pl.String
 
 
 def test_remap_values_round_trip() -> None:

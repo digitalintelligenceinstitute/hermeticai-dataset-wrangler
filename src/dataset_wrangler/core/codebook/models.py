@@ -54,7 +54,7 @@ class DataDictionary:
     n_columns: int
     variables: list[VariableEntry] = field(default_factory=list)
     generated_at: str = ""             # ISO date string
-    source: str = ""                   # original file path, if known
+    source: str = ""                   # name of the original file, if known
 
     def variable(self, name: str) -> VariableEntry | None:
         return next((v for v in self.variables if v.name == name), None)

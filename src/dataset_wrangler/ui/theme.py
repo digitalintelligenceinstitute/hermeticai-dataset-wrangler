@@ -31,7 +31,11 @@ _TOWER_SVG = _ASSETS / "dii_tower.svg"
 
 @dataclass(frozen=True)
 class Palette:
-    """A complete colour scheme. ``accent_rgb`` is the base accent as ``"r, g, b"`` for rgba()."""
+    """A complete colour scheme. ``accent_rgb`` is the base accent as ``"r, g, b"`` for rgba().
+
+    Every colour used for text is readable on every background of its theme: at least 4.5 : 1, as
+    WCAG asks for small text (checked by ``tests/test_theme.py``).
+    """
 
     name: str
     bg: str
@@ -51,6 +55,11 @@ class Palette:
     on_accent: str
     accent_rgb: str
     is_dark: bool
+    # Meanings, for text. Never the only sign: a colour goes with a word or a symbol.
+    danger: str
+    warning: str
+    success: str
+    info: str
 
 
 DARK = Palette(
@@ -60,15 +69,17 @@ DARK = Palette(
     text="#d9d0c2", heading="#ece1cd", muted="#9d9484", muted_disabled="#5a5349",
     accent="#daa65a", accent_bright="#f0c880", amber="#c8956c",
     on_accent="#17110a", accent_rgb="200, 149, 108", is_dark=True,
+    danger="#ff8a80", warning="#f0a35e", success="#7cc79a", info="#7fb3e6",
 )
 
 LIGHT = Palette(
     name="light",
     bg="#faf7f1", bg_soft="#f2ebe0", card="#ffffff", input="#ffffff",
     table_bg="#ffffff", table_alt="#f7f2ea", header_bg="#efe6d6",
-    text="#2c2620", heading="#3a2a15", muted="#8a7f6f", muted_disabled="#bcb2a1",
-    accent="#a86f2e", accent_bright="#7a4f1c", amber="#9a6636",
+    text="#2c2620", heading="#3a2a15", muted="#6a6051", muted_disabled="#bcb2a1",
+    accent="#8c5a21", accent_bright="#7a4f1c", amber="#8d5a2c",
     on_accent="#ffffff", accent_rgb="150, 100, 55", is_dark=False,
+    danger="#b3261e", warning="#994700", success="#22643f", info="#1f5a99",
 )
 
 THEMES: dict[str, Palette] = {"dark": DARK, "light": LIGHT}
@@ -195,8 +206,10 @@ def build_stylesheet(pal: Palette, font_px: int = 13) -> str:
     line_strong = _rgba(pal, 0.40)
     line_soft = _rgba(pal, 0.10)
     sel_bg = _rgba(pal, 0.30)
+    sel_cells = _rgba(pal, 0.15)  # Qt paints it several times over in a table
     arrow = (_ASSETS / "chevron_down.svg").as_posix()
     arrow_up = (_ASSETS / "chevron_up.svg").as_posix()
+    tick = (_ASSETS / f"check_{pal.name}.svg").as_posix()
     return f"""
 QWidget {{
     background-color: {pal.bg};
@@ -205,6 +218,7 @@ QWidget {{
     font-size: {font_px}px;
 }}
 QMainWindow, QDialog {{ background-color: {pal.bg}; }}
+QLabel {{ background: transparent; }}
 QMainWindow::separator {{ background: {line}; width: 1px; height: 1px; }}
 QMainWindow::separator:hover {{ background: {pal.accent}; }}
 
@@ -300,7 +314,7 @@ QTableView {{
     background: {pal.table_bg}; alternate-background-color: {pal.table_alt};
     gridline-color: {line_soft}; color: {pal.text};
     border: 1px solid {line};
-    selection-background-color: {sel_bg}; selection-color: {pal.heading};
+    selection-background-color: {sel_cells}; selection-color: {pal.heading};
 }}
 QHeaderView::section {{
     background: {pal.header_bg}; color: {pal.heading}; padding: 6px 10px; border: none;
@@ -320,7 +334,9 @@ QAbstractItemView::indicator {{
     width: 14px; height: 14px; border: 1px solid {line_strong};
     border-radius: 3px; background: {pal.input};
 }}
-QAbstractItemView::indicator:checked {{ background: {pal.accent}; border-color: {pal.accent}; }}
+QAbstractItemView::indicator:checked {{
+    background: {pal.accent}; border-color: {pal.accent}; image: url("{tick}");
+}}
 QTabWidget::pane {{ border: none; border-top: 1px solid {line}; }}
 
 /* Checkboxes */
@@ -329,7 +345,9 @@ QCheckBox::indicator {{
     width: 16px; height: 16px; border: 1px solid {line_strong};
     border-radius: 4px; background: {pal.input};
 }}
-QCheckBox::indicator:checked {{ background: {pal.accent}; border-color: {pal.accent}; }}
+QCheckBox::indicator:checked {{
+    background: {pal.accent}; border-color: {pal.accent}; image: url("{tick}");
+}}
 
 /* Scrollbars */
 QScrollBar:vertical {{ background: transparent; width: 11px; margin: 2px; }}

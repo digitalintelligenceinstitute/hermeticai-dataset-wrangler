@@ -58,8 +58,9 @@ Stata (.dta). For text and Excel files a preview shows how the file will be read
 separator, encoding or sheet there if it looks wrong. A full profile is generated automatically.</p>
 
 <h3 style="color:{heading}">2 · Read the profile</h3>
-<p>The <b>Profile</b> panel (right) shows rows, columns, duplicates, candidate keys, and per-column
-types, missingness and quality flags (whitespace, malformed dates, constant/empty columns…).</p>
+<p>The <b>Profile</b> panel (right) shows rows, columns, duplicates, candidate keys, and for each column its
+kind, missingness and notes (whitespace, malformed dates, constant/empty columns…). Click a row to
+see that column in the table. In a wide table, <b>Ctrl+F</b> goes to a column by part of its name.</p>
 
 <h3 style="color:{heading}">3 · Clean & reshape — Quality Tools (left)</h3>
 <ul>
@@ -71,8 +72,8 @@ types, missingness and quality flags (whitespace, malformed dates, constant/empt
 <li><b>Smart imputation (AI)</b> — predict a column's missing values from the others.</li>
 <li><b>Free-text clustering</b> — group open-ended answers into themes.</li>
 </ul>
-<p><b>Right-click a column header</b> to rename or delete the column, change its type, fill blanks
-or sort. The <b>Transform</b> menu sorts, splits and merges columns, groups, pivots and unpivots.</p>
+<p><b>Click ▾ in a column heading</b> (or right-click it) to rename or delete the column, change its
+type, fill blanks or sort. The <b>Transform</b> menu sorts, splits and merges columns, groups, pivots and unpivots.</p>
 <p>Before a step is applied, you see <b>what will change</b>: how many rows go, how many values change
 or become blank, with examples. Under <b>File → Settings</b> you can have this only for steps that
 lose data.</p>
@@ -97,8 +98,8 @@ bar, scatter, missing-value map, correlation matrix — and exports to PNG / PDF
 ready-to-paste <b>LaTeX</b> snippet.</p>
 
 <h3 style="color:{heading}">5 · Document & validate</h3>
-<p><b>Documentation → Generate codebook</b> builds a data dictionary / APA codebook (export to
-Markdown, HTML, JSON). <b>Documentation → Validation</b> shows a data-quality score and checks; the
+<p><b>Documentation → Generate codebook</b> builds a data dictionary / APA codebook in English or
+Turkish (export to Markdown, HTML, JSON). <b>Documentation → Validation</b> shows a data-quality score and checks; the
 rules can be saved and loaded again for the next data set.</p>
 
 <h3 style="color:{heading}">6 · Reproduce everything</h3>
@@ -131,8 +132,10 @@ açılır; yanlış görünüyorsa ayırıcıyı, karakter kodlamasını ya da s
 otomatik olarak tam bir profil çıkar.</p>
 
 <h3 style="color:{heading}">2 · Profili okuyun</h3>
-<p><b>Profil</b> paneli (sağda) satır/sütun sayısını, yinelenenleri, aday anahtarları ve sütun
-bazında tip, eksiklik ve kalite bayraklarını (boşluk, bozuk tarih, sabit/boş sütun…) gösterir.</p>
+<p><b>Profil</b> paneli (sağda) satır ve sütun sayısını, yinelenen satırları, olası anahtarları ve her
+sütunun türünü, eksik değer oranını ve uyarılarını (fazla boşluk, bozuk tarih, sabit ya da boş sütun…)
+gösterir. Bir satıra tıklayınca o sütun tabloda görünür. Geniş tablolarda <b>Ctrl+F</b> ile sütunu
+adının bir bölümünden bulabilirsiniz.</p>
 
 <h3 style="color:{heading}">3 · Temizle & yeniden şekillendir — Kalite Araçları (solda)</h3>
 <ul>
@@ -144,9 +147,10 @@ bazında tip, eksiklik ve kalite bayraklarını (boşluk, bozuk tarih, sabit/bo�
 <li><b>Akıllı doldurma (AI)</b> — bir sütunun eksik değerlerini diğerlerinden tahmin et.</li>
 <li><b>Serbest metin kümeleme</b> — açık uçlu yanıtları temalara ayır.</li>
 </ul>
-<p><b>Sütun başlığına sağ tıklayarak</b> sütunu yeniden adlandırabilir, silebilir, tipini değiştirebilir,
-boşluklarını doldurabilir ya da ona göre sıralayabilirsiniz. <b>Dönüştür</b> menüsü satırları sıralar,
-sütunları böler ve birleştirir, gruplar, pivot ve unpivot yapar.</p>
+<p><b>Sütun başlığındaki ▾ işaretine tıklayarak</b> (ya da başlığa sağ tıklayarak) sütunu yeniden
+adlandırabilir, silebilir, tipini değiştirebilir, boşluklarını doldurabilir ya da ona göre
+sıralayabilirsiniz. <b>Dönüştür</b> menüsünde sıralama, sütun bölme ve birleştirme, gruplama, satırları
+sütunlara ve sütunları satırlara çevirme bulunur.</p>
 <p>Bir adım uygulanmadan önce <b>neyin değişeceğini</b> görürsünüz: kaç satır silinecek, kaç değer
 değişecek ya da boşalacak, örnekleriyle. <b>Dosya → Ayarlar</b> bölümünden bunun yalnızca veri kaybı
 olacaksa gösterilmesini seçebilirsiniz.</p>
@@ -172,7 +176,8 @@ seçiliyse, madde atlamış kişinin puanı yanıtlarının ortalaması çarpı 
 yapıştırmaya hazır <b>LaTeX</b> koduyla dışa aktarır.</p>
 
 <h3 style="color:{heading}">5 · Belgele & doğrula</h3>
-<p><b>Dokümantasyon → Codebook oluştur</b> veri sözlüğü / APA codebook üretir (Markdown, HTML, JSON).
+<p><b>Dokümantasyon → Kod kitabı oluştur</b> Türkçe ya da İngilizce veri sözlüğü veya APA kod kitabı
+hazırlar (Markdown, HTML, JSON).
 <b>Dokümantasyon → Doğrulama</b> veri kalitesi skorunu ve kontrolleri gösterir; kuralları kaydedip bir
 sonraki veri setinde yeniden yükleyebilirsiniz.</p>
 

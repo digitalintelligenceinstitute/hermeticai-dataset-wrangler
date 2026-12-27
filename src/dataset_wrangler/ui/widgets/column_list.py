@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from dataset_wrangler.core.i18n import tr
+from dataset_wrangler.core.parsing import fold
 
 
 class ColumnList(QWidget):
@@ -77,4 +78,4 @@ class ColumnList(QWidget):
 
     def _narrow(self, text: str) -> None:
         for item in self._items():
-            item.setHidden(text.casefold() not in item.text().casefold())
+            item.setHidden(fold(text) not in fold(item.text()))

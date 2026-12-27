@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 import polars as pl
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -16,6 +19,7 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -34,6 +38,7 @@ from dataset_wrangler.core.transform.survey_commands import (
     ReverseCode,
     ScaleScore,
 )
+from dataset_wrangler.ui import theme
 from dataset_wrangler.ui.dialogs.step_dialog import StepDialog
 from dataset_wrangler.ui.widgets import ColumnList, code_combo
 
@@ -110,8 +115,7 @@ class CodeAnswersDialog(StepDialog):
         self._reverse.setAutoDefault(False)
         self._reverse.clicked.connect(self._flip)
         self.form.addRow("", self._reverse)
-        self._keep = QCheckBox(tr("survey.keep_words"))
-        self._keep.setChecked(True)
+        self._keep = _KeepColumns(tr("survey.keep_words"), tr("survey.code_suffix"), self.refresh)
         self.form.addRow("", self._keep)
         self._too_many = False
         self._columns.changed.connect(self._load_answers)
@@ -174,15 +178,47 @@ class CodeAnswersDialog(StepDialog):
             text = self._table.item(row, 1).text().strip()
             if text and isinstance(_parse_code(text), str):
                 return tr("survey.not_a_number", text=text)
-        return "" if self._codes() else tr("survey.need_numbers")
+        if not self._codes():
+            return tr("survey.need_numbers")
+        return self._keep.problem(self._columns.checked(), self.schema)
 
     def note(self) -> str:
         left = self._table.rowCount() - len(self._codes())
         return tr("survey.unnumbered", n=left) if left else ""
 
     def commands(self) -> list[Command]:
-        suffix = tr("survey.code_suffix") if self._keep.isChecked() else ""
-        return [CodeAnswers(self._columns.checked(), self._codes(), suffix)]
+        return [CodeAnswers(self._columns.checked(), self._codes(), self._keep.suffix())]
+
+
+class _KeepColumns(QWidget):
+    """Whether the originals stay, and if so what the names of the new columns end in."""
+
+    def __init__(self, question: str, suffix: str, on_change) -> None:  # noqa: ANN001
+        super().__init__()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.keep = QCheckBox(question)
+        self.keep.setChecked(True)
+        layout.addWidget(self.keep)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("survey.ending")))
+        self.ending = QLineEdit(suffix)
+        row.addWidget(self.ending, 1)
+        layout.addLayout(row)
+        self.keep.toggled.connect(self.ending.setEnabled)
+        self.keep.toggled.connect(on_change)
+        self.ending.textChanged.connect(on_change)
+
+    def suffix(self) -> str:
+        return self.ending.text().strip() if self.keep.isChecked() else ""
+
+    def problem(self, columns: list[str], taken: Collection[str]) -> str:
+        if not self.keep.isChecked():
+            return ""
+        if not self.suffix():
+            return tr("survey.need_ending")
+        clash = next((c + self.suffix() for c in columns if c + self.suffix() in taken), None)
+        return tr("error.duplicate_column", column=clash) if clash else ""
 
 
 class _ScaleEnds(QWidget):
@@ -242,8 +278,8 @@ class ReverseDialog(StepDialog):
     def build(self) -> None:
         self._columns = ColumnList([c for c, t in self.schema.items() if t.is_numeric()])
         self._ends = _ScaleEnds(self.refresh)
-        self._keep = QCheckBox(tr("survey.keep_original"))
-        self._keep.setChecked(True)
+        self._keep = _KeepColumns(
+            tr("survey.keep_original"), tr("survey.reverse_suffix"), self.refresh)
         self.form.addRow(tr("survey.items"), self._columns)
         self.form.addRow(tr("survey.scale_ends"), self._ends)
         self.form.addRow("", self._keep)
@@ -256,14 +292,16 @@ class ReverseDialog(StepDialog):
     def problem(self) -> str:
         if not self._columns.checked():
             return tr("error.no_columns")
-        return "" if self._ends.low.value() < self._ends.high.value() else tr("error.scale_ends")
+        if self._ends.low.value() >= self._ends.high.value():
+            return tr("error.scale_ends")
+        return self._keep.problem(self._columns.checked(), self.schema)
 
     def note(self) -> str:
         return _stray_note(self._ends)
 
     def commands(self) -> list[Command]:
         return [ReverseCode(self._columns.checked(), self._ends.low.value(),
-                            self._ends.high.value(), "_r" if self._keep.isChecked() else "")]
+                            self._ends.high.value(), self._keep.suffix())]
 
 
 class ScaleDialog(StepDialog):
@@ -319,10 +357,12 @@ class ScaleDialog(StepDialog):
         columns = [c for c in self._columns.checked() if c in self._reversed]
         if not columns:
             return None
-        return ReverseCode(columns, self._ends.low.value(), self._ends.high.value())
+        return ReverseCode(columns, self._ends.low.value(), self._ends.high.value(),
+                           tr("survey.reverse_suffix"))
 
     def _score_columns(self) -> list[str]:
-        return [f"{c}_r" if c in self._reversed else c for c in self._columns.checked()]
+        suffix = tr("survey.reverse_suffix")
+        return [c + suffix if c in self._reversed else c for c in self._columns.checked()]
 
     def _recompute(self) -> None:
         self._result, self._error = None, ""
@@ -355,7 +395,7 @@ class ScaleDialog(StepDialog):
             for i, value in enumerate(values, start=2):
                 cell = QTableWidgetItem("—" if value is None else f"{value:.2f}")
                 if i == 3 and value is not None and value < 0:
-                    cell.setForeground(Qt.GlobalColor.red)
+                    cell.setForeground(QColor(theme.current().danger))
                 self._table.setItem(row, i, cell)
         self._table.blockSignals(False)
         if result is None or result.alpha is None:

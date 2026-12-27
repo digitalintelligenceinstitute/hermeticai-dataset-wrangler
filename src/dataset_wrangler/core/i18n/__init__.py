@@ -6,6 +6,8 @@ string appears.
 """
 
 from dataset_wrangler.core.i18n.translator import (
+    LANGUAGE_NAMES,
+    Translator,
     available_languages,
     get_translator,
     grouped,
@@ -16,6 +18,8 @@ from dataset_wrangler.core.i18n.translator import (
 )
 
 __all__ = [
+    "LANGUAGE_NAMES",
+    "Translator",
     "available_languages",
     "get_translator",
     "grouped",

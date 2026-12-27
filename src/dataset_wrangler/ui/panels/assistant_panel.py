@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from dataset_wrangler.core.i18n import tr
 from dataset_wrangler.core.llm import AssistantReply, ProposedCommand
 from dataset_wrangler.core.transform.base import Command
+from dataset_wrangler.ui import theme
 from dataset_wrangler.ui.session import Session
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
 
@@ -94,6 +95,7 @@ class AssistantPanel(QWidget):
         self._pending: ProposalCard | None = None  # the card whose step is being carried out
         self._conversation = 0  # changes when a reply is no longer wanted
         self._waiting = False
+        self._messages: list[tuple[str, str]] = []  # (role, text) of everything in the log
 
         layout = QVBoxLayout(self)
 
@@ -225,6 +227,7 @@ class AssistantPanel(QWidget):
         self._conversation += 1
         self._pending = None
         self._chat_history.clear()
+        self._messages.clear()
         self._log.clear()
         self._set_busy(False)
         while self._cards_layout.count() > 1:
@@ -235,10 +238,21 @@ class AssistantPanel(QWidget):
     # -- helpers --------------------------------------------------------------------------
 
     def _append(self, role: str, text: str) -> None:
-        colors = {"user": "#2b6cb0", "assistant": "#276749", "system": "#975a16"}
-        color = colors.get(role, "#333")
+        self._messages.append((role, text))
+        self._log.append(self._as_html(role, text))
+
+    def restyle(self) -> None:
+        """Show the conversation in the colours of the current theme."""
+        self._log.clear()
+        for role, text in self._messages:
+            self._log.append(self._as_html(role, text))
+
+    @staticmethod
+    def _as_html(role: str, text: str) -> str:
+        pal = theme.current()
+        color = {"user": pal.info, "assistant": pal.success, "system": pal.warning}[role]
         safe = escape(text).replace("\n", "<br>")
-        self._log.append(f'<p style="color:{color}"><b>{tr("assistant.role." + role)}:</b> {safe}</p>')
+        return f'<p style="color:{color}"><b>{tr("assistant.role." + role)}:</b> {safe}</p>'
 
     def _set_busy(self, busy: bool) -> None:
         self._waiting = busy

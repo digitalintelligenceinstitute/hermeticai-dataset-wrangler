@@ -20,9 +20,8 @@ from PySide6.QtWidgets import (
 
 from dataset_wrangler.core.i18n import grouped, tr, type_term
 from dataset_wrangler.core.transform.change import ChangeSummary, ColumnChange
+from dataset_wrangler.ui import theme
 from dataset_wrangler.ui.session import Prepared
-
-_WARNING = "#dd6b20"
 
 
 def effects(change: ChangeSummary) -> list[str]:
@@ -104,7 +103,7 @@ class ChangeDialog(QDialog):
 
     def _show_step(self, layout: QVBoxLayout, step: Prepared) -> None:
         layout.addWidget(_wrapped(f"<b>{escape(step.command.describe())}</b>"))
-        color = f" style='color:{_WARNING}'" if step.change.loses_data else ""
+        color = f" style='color:{theme.current().warning}'" if step.change.loses_data else ""
         items = "".join(f"<li>{escape(line)}</li>" for line in effects(step.change))
         layout.addWidget(_wrapped(f"<ul{color}>{items}</ul>"))
         if not step.change.columns:
@@ -135,7 +134,7 @@ class ChangeDialog(QDialog):
                 item = QTableWidgetItem(text)
                 item.setToolTip(text)
                 if i and step.change.loses_data:
-                    item.setForeground(QColor(_WARNING))
+                    item.setForeground(QColor(theme.current().warning))
                 table.setItem(row, i, item)
         layout.addWidget(table, stretch=1)
 

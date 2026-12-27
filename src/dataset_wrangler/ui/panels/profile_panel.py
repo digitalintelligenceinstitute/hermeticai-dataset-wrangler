@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QGroupBox,
@@ -14,8 +15,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from dataset_wrangler.core.i18n import grouped, term, tr
+from dataset_wrangler.core.i18n import grouped, term, tr, type_term
 from dataset_wrangler.core.profiling.models import ColumnProfile, DatasetProfile
+from dataset_wrangler.ui import theme
 
 
 def _human_bytes(n: int) -> str:
@@ -30,22 +32,24 @@ def _human_bytes(n: int) -> str:
 class ProfilePanel(QWidget):
     """Renders a :class:`DatasetProfile`. Read-only; updated whenever the dataset changes."""
 
+    #: The user clicked the row of this column.
+    column_chosen = Signal(str)
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         layout = QVBoxLayout(self)
 
         self._overview_box = QGroupBox(tr("profile.overview"))
-        self._overview_label = QLabel(tr("history.empty"))
+        self._overview_label = QLabel(tr("assistant.no_dataset"))
         self._overview_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._overview_label.setWordWrap(True)
         box_layout = QVBoxLayout(self._overview_box)
         box_layout.addWidget(self._overview_label)
         layout.addWidget(self._overview_box)
 
-        self._table = QTableWidget(0, 8)
+        self._table = QTableWidget(0, 7)
         self._table.setHorizontalHeaderLabels([
-            tr("profile.column"), tr("profile.dtype"), tr("profile.semantic"),
-            tr("profile.missing"), tr("profile.unique"),
+            tr("profile.column"), tr("profile.kind"), tr("profile.missing"), tr("profile.unique"),
             tr("profile.mean"), tr("profile.median"), tr("profile.flags"),
         ])
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -54,10 +58,15 @@ class ProfilePanel(QWidget):
             QHeaderView.ResizeMode.ResizeToContents
         )
         self._table.horizontalHeader().setStretchLastSection(True)
+        self._table.verticalHeader().hide()
+        self._table.setToolTip(tr("profile.go_hint"))
+        for signal in (self._table.cellClicked, self._table.cellActivated):
+            signal.connect(lambda row, _column: self.column_chosen.emit(
+                self._table.item(row, 0).text()))
         layout.addWidget(self._table)
 
     def clear(self) -> None:
-        self._overview_label.setText(tr("history.empty"))
+        self._overview_label.setText(tr("assistant.no_dataset"))
         self._table.setRowCount(0)
 
     def show_profile(self, profile: DatasetProfile) -> None:
@@ -88,15 +97,16 @@ class ProfilePanel(QWidget):
         self._table.setRowCount(len(columns))
         for row, col in enumerate(columns):
             self._set(row, 0, col.name)
-            self._set(row, 1, col.dtype)
             kind = col.semantic_type.value
-            self._set(row, 2, term("is_constant" if kind == "constant" else kind))
-            self._set(row, 3, f"{col.missing_pct:.1f}", numeric=True,
+            self._set(row, 1, term("is_constant" if kind == "constant" else kind))
+            self._table.item(row, 1).setToolTip(
+                tr("profile.stored_as", name=type_term(col.dtype), type=col.dtype))
+            self._set(row, 2, f"{col.missing_pct:.1f}", numeric=True,
                       warn=col.missing_pct > 20)
-            self._set(row, 4, grouped(col.unique), numeric=True)
-            self._set(row, 5, "" if col.mean is None else f"{col.mean:.3g}", numeric=True)
-            self._set(row, 6, "" if col.median is None else f"{col.median:.3g}", numeric=True)
-            self._set(row, 7, ", ".join(self._flags(col)))
+            self._set(row, 3, grouped(col.unique), numeric=True)
+            self._set(row, 4, "" if col.mean is None else f"{col.mean:.3g}", numeric=True)
+            self._set(row, 5, "" if col.median is None else f"{col.median:.3g}", numeric=True)
+            self._set(row, 6, ", ".join(self._flags(col)))
 
     @staticmethod
     def _flags(col: ColumnProfile) -> list[str]:
@@ -125,5 +135,5 @@ class ProfilePanel(QWidget):
         if numeric:
             item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         if warn:
-            item.setForeground(Qt.GlobalColor.red)
+            item.setForeground(QColor(theme.current().danger))
         self._table.setItem(row, col, item)

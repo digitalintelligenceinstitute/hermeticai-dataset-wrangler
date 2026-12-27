@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -16,6 +18,8 @@ from dataset_wrangler.core.codebook import (
 )
 from dataset_wrangler.core.codebook.enrich import apply_enrichment, parse_enrichment
 from dataset_wrangler.core.engine import Dataset
+from dataset_wrangler.core.i18n import set_language
+from dataset_wrangler.core.io import read_dataset
 from dataset_wrangler.core.profiling import profile_dataset
 
 
@@ -66,7 +70,7 @@ def test_renderers_produce_expected_shapes(labelled_dataset: Dataset) -> None:
     assert "| `gender` |" in md
 
     html = to_html(dic)
-    assert "<table>" in html and "resp_id" in html
+    assert "<table" in html and "resp_id" in html
 
     apa = to_apa_markdown(dic)
     assert "Codebook: survey" in apa
@@ -75,6 +79,29 @@ def test_renderers_produce_expected_shapes(labelled_dataset: Dataset) -> None:
     parsed = json.loads(to_json(dic))
     assert parsed["dataset_name"] == "survey"
     assert len(parsed["variables"]) == 3
+
+
+def test_turkish_document_has_no_english_words(labelled_dataset: Dataset) -> None:
+    dictionary = _dictionary(labelled_dataset)
+    english = re.compile(
+        r"\b(rows?|columns?|missing|unique|level|type|label|value|count|range|examples?|summary|"
+        r"variables?|source|generated|prepared|cases|coding|nominal|interval|ratio|integer|int|"
+        r"identifier|valid|unspecified|whole|number)\b", re.IGNORECASE)
+    for text in (to_markdown(dictionary, "tr"), to_apa_markdown(dictionary, "tr"),
+                 re.sub(r"<style>.*?</style>|<[^>]*>", " ", to_html(dictionary, "tr"))):
+        text = text.replace("Respondent gender", "").replace("Age in years", "")
+        assert english.findall(text) == []
+        assert "Kod Kitabı" in text or "Veri Sözlüğü" in text
+    assert "<html lang='tr'>" in to_html(dictionary, "tr")
+    set_language("tr")  # the document does not follow the language of the program
+    assert "Measurement level" in to_markdown(dictionary)
+
+
+def test_the_codebook_does_not_reveal_folders(messy_csv: Path) -> None:
+    dataset = read_dataset(messy_csv)
+    dictionary = build_data_dictionary(dataset, profile_dataset(dataset))
+    assert dictionary.source == "messy.csv"
+    assert str(messy_csv.parent) not in to_json(dictionary) + to_html(dictionary)
 
 
 def test_enrichment_parse_and_apply(labelled_dataset: Dataset) -> None:

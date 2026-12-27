@@ -105,7 +105,7 @@ Hints:
   correct spelling with its usual capitals. Copy the variants exactly, letter by letter (I and İ
   are different letters). This one step is enough: no clean_text before it, because "lower" would
   change the variants, and is not a correction by itself.
-- Worded answers to numbers: code_answers. remap_values always leaves text.
+- Worded answers to numbers: code_answers. remap_values leaves text as text.
 - code_answers and remap_values must cover every value listed in "values"; values left out of
   code_answers become blank.
 - split_column: copy the delimiter exactly from the data, with its spaces: "A, B" needs ", ".

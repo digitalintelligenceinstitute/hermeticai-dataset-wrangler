@@ -36,10 +36,14 @@ from dataset_wrangler.core.validation import (
     validate,
 )
 from dataset_wrangler.core.validation.models import Expectation
+from dataset_wrangler.ui import theme
 from dataset_wrangler.ui.session import Session
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
 
-_GRADE_COLORS = {"A": "#2f855a", "B": "#38a169", "C": "#d69e2e", "D": "#dd6b20", "F": "#c53030"}
+
+def _grade_color(grade: str) -> str:
+    pal = theme.current()
+    return {"A": pal.success, "B": pal.success, "F": pal.danger}.get(grade, pal.warning)
 
 
 class ValidationDialog(QDialog):
@@ -78,7 +82,10 @@ class ValidationDialog(QDialog):
         self._table.setHorizontalHeaderLabels([tr("validation.include"),
                                                tr("validation.expectation"), tr("validation.result")])
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self._table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header = self._table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self._table)
 
         buttons = QHBoxLayout()
@@ -112,14 +119,14 @@ class ValidationDialog(QDialog):
 
     def _refresh_score(self, pass_rate: float | None = None) -> None:
         if self._session.profile is None:
-            self._score_label.setText(tr("history.empty"))
+            self._score_label.setText(tr("assistant.no_dataset"))
             return
         score = compute_quality_score(self._session.profile)
         if pass_rate is not None and 100 * pass_rate < score.validity:
             # The suggested rules describe the data as it is, so they always pass. Passing them must
             # not hide problems the profile has already found; failing them does lower the score.
             score = compute_quality_score(self._session.profile, validation_pass_rate=pass_rate)
-        color = _GRADE_COLORS.get(score.grade, "#333")
+        color = _grade_color(score.grade)
         bars = "&nbsp;&nbsp;".join(
             f"{tr('validation.' + dim)}: <b>{getattr(score, dim):.0f}</b>"
             for dim in ("completeness", "uniqueness", "consistency", "validity")
@@ -160,6 +167,7 @@ class ValidationDialog(QDialog):
 
     def _show_results(self, report: ValidationReport) -> None:
         self._report = report
+        pal = theme.current()
         # Map each result back to its row by matching the expectation object identity.
         checked_rows = [r for r in range(self._table.rowCount())
                         if self._table.item(r, 0).checkState() == Qt.CheckState.Checked]
@@ -167,7 +175,8 @@ class ValidationDialog(QDialog):
             cell = QTableWidgetItem(
                 ("✓ " if result.success else "✗ ") + result.message
             )
-            cell.setForeground(QColor("#2f855a") if result.success else QColor("#c53030"))
+            cell.setForeground(QColor(pal.success if result.success else pal.danger))
+            cell.setToolTip(result.message)
             self._table.setItem(row, 2, cell)
         self._refresh_score(pass_rate=report.success_rate)
 
