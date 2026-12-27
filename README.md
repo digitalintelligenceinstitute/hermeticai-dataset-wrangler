@@ -43,7 +43,9 @@ own machine.
 |------|--------------|
 | **Load / save** | CSV, TSV, Parquet, Feather/Arrow, JSON, JSONL, Excel (.xlsx), SPSS (.sav), Stata (.dta); R (.rds) optional. Separator, encoding and decimal comma of text files are detected and shown in a preview before loading; codes with leading zeros (`06100`) stay text |
 | **Preview before applying** | Every step first shows what it would do — *"312 values change, 14 become blank"*, with before/after examples. Under **File → Settings** you can limit this to steps that lose data |
-| **Column menu** | Right-click a column header: rename, delete, change type, fill blanks, sort, use in the filter |
+| **Getting started** | Drop a file on the window, pick one of the last five, or try the built-in sample survey |
+| **Finding and changing columns** | **Ctrl+F** goes to a column by part of its name; the ▾ in a heading renames, deletes, changes the type, fills blanks, sorts or filters |
+| **Going on another day** | **File → Save work** keeps the steps, validation rules and variable descriptions in a small `.hermetic` file that points to the data instead of containing it. Opening it brings back the table, the History and undo, and says so if the data has changed since |
 | **Survey tools** | Missing-value codes (`99`, *"no answer"*) → blank, with suspicious codes pointed out; worded answers → numbers in the right order (Turkish and English scales); reverse-coding; **Cronbach's alpha** with item–rest correlations and "alpha without this item"; scale scores with a minimum number of answers |
 | **Automatic profiling** | Rows, columns, memory, duplicate rows, candidate primary keys/identifiers; per-column type, missingness, cardinality, min/max/mean/median/std/quantiles, examples, most-common values |
 | **Quality flags** | Constant / near-constant / empty columns, malformed numbers, malformed dates, leading/trailing & invisible whitespace, unexpected Unicode, category variants (e.g. `New York` / `new york` / `NEW YORK`) |
@@ -55,12 +57,13 @@ own machine.
 | **Date fixing** | Detects and converts numeric date encodings: Unix timestamps (s/ms/µs) and Excel serial dates → proper date/datetime |
 | **Reshape & encode** | Split/merge columns, pivot/unpivot, group-by aggregation, binning (equal-width/quantile/custom), sorting — with a form each in the **Transform** menu; one-hot & label encoding, min–max normalize, z-score standardize, ranking in the Quality panel. All available to the assistant |
 | **AI imputation** | Model-based missing-value filling — predicts a column from the others (regression/classification, auto-detected). Built-in gradient-boosting backend needs no setup; the **TabFM** foundation model (Google Research) ships too, for zero-shot in-context imputation. Both run locally; laziness preserved (only the needed columns, a training sample, and the missing rows are collected) |
-| **Free-text clustering** | Groups open-ended survey answers into themes (embed → UMAP → HDBSCAN), adds `<column>_cluster_id`, and optionally asks the local LLM for a short label per theme. Ships by default; runs locally |
-| **Filtering** | SQL-style predicate bar powered by DuckDB / Polars SQL |
+| **Free-text clustering** | Groups open-ended survey answers into themes (embed → UMAP → HDBSCAN), adds the theme of each answer in columns you can name, and optionally asks the local LLM for a short label per theme. Ships by default; runs locally |
+| **Filtering** | Put a condition together from lists (column, comparison in words, value), or type it SQL-style with column names completed; powered by Polars SQL |
+| **Long steps** | Show their progress and can be cancelled, which leaves the data as it was; loaded models are named in the status bar and their memory can be freed |
 | **Validation & quality score** | A 0–100 data-quality score (completeness · uniqueness · consistency · validity) with a letter grade; a local, Polars-native expectations engine (not-null, unique, in-range, in-set, regex, type, max-missing) with auto-suggested rules and YAML schema export/import |
 | **Codebook / data dictionary** | Auto-generated from the profile + SPSS/Stata variable & value labels; optional AI enrichment (plain-language meaning + measurement level); export to Markdown, HTML, JSON, or APA-style codebook |
-| **Reproducibility** | Undo/redo history, export to Polars script, pandas script, or YAML pipeline; **File → Apply saved steps…** runs a YAML pipeline on new data, all steps or none |
-| **AI assistant** | Natural-language requests → previewed, approvable command proposals. The app runs a model you have already downloaded by itself, or connects to a local LM Studio / Ollama / vLLM server |
+| **Reproducibility** | Undo/redo history in which any earlier step can be inspected, changed or taken out (the later ones run again, all or none); export to Polars script, pandas script, or YAML pipeline; **File → Apply saved steps…** runs a YAML pipeline on new data, all steps or none |
+| **AI assistant** | Natural-language requests → previewed, approvable command proposals, singly or all together; the answer appears while it is written. The app runs a model you have already downloaded by itself, or connects to a local LM Studio / Ollama / vLLM server |
 
 See [the roadmap](#development-roadmap) for what comes next (outlier detection, visualization,
 codebook/data-dictionary generation, encoding transforms, and more).
@@ -120,9 +123,12 @@ dataset-wrangler/
 │   │   ├── io/                    # base · registry · tabular · excel · statistical
 │   │   ├── profiling/             # models · profiler
 │   │   ├── transform/             # base (Command) · commands · quality/reshape/survey/impute_commands · change
+│   │   │                          #   · conditions (filters) · fields (settings of a step)
+│   │   ├── project.py             # work files (.hermetic)
+│   │   ├── progress.py            # progress and cancelling of long steps
 │   │   ├── survey.py              # reliability, missing-value codes, order of worded answers
 │   │   ├── quality/               # outliers (IQR/Z/IsolationForest) · clustering (RapidFuzz)
-│   │   ├── history/               # undo/redo + pipeline replay
+│   │   ├── history/               # undo/redo, revising earlier steps, pipeline replay
 │   │   ├── codegen/               # script + YAML generators
 │   │   ├── codebook/              # models · builder · render · enrich (data dictionary/codebook)
 │   │   ├── validation/            # expectations engine · suggest · schema YAML IO
@@ -137,9 +143,11 @@ dataset-wrangler/
 │   │   ├── session.py             # the core↔UI bridge (state owner)
 │   │   ├── models/                # PolarsTableModel (paged)
 │   │   ├── workers.py             # QThreadPool helpers
-│   │   ├── column_menu.py         # right-click menu of a column header
+│   │   ├── column_menu.py         # menu of a column header
+│   │   ├── widgets/               # start page · filter box · progress strip · column lists · …
 │   │   ├── dialogs/               # import · settings · change preview · transform and survey forms · …
 │   │   └── panels/                # profile · history · quality · visualization · assistant
+│   ├── samples/                   # the sample survey
 │   └── locales/                   # en.json · tr.json
 ├── tests/                         # pytest (core without Qt; UI off-screen)
 └── packaging/                     # PyInstaller spec + Windows build notes
@@ -172,7 +180,7 @@ dataset-wrangler/
 ┌ Dataset Wrangler ─────────────────────────────────────────────────────────────┐
 │ File  Edit  Transform  Survey  View  Documentation  Help                       │
 ├────────────────────────────────────────────────────┬───────────────────────────┤
-│ [ SQL filter: age > 35 AND gender = 'F'   ] [Filter]│  ▸ Profile                │
+│ [ age > 35 AND gender = 'F'   ] [Filter] [Choose…]  │  ▸ Profile                │
 │ ┌───────┬──────┬────────┬────────┬─────────┐        │  rows 12,540 · cols 24    │
 │ │ id    │ age  │ income │ city   │ signup  │  ...   │  dup 3 · mem 8.1 MB       │
 │ ├───────┼──────┼────────┼────────┼─────────┤        │  ┌ column │ type │ miss ┐ │
@@ -183,7 +191,7 @@ dataset-wrangler/
 │                                                     │  ▸ History                │
 │                                                     │  1. Drop column 'empty'   │
 │                                                     │  2. Clean text 'city'     │
-│                                                     │  [Undo] [Redo]            │
+│                                                     │  [Go here] [Change…] […]  │
 │                                                     ├───────────────────────────┤
 │                                                     │  ▸ AI Assistant           │
 │                                                     │  user: normalise cities   │
@@ -279,7 +287,8 @@ That is one small dataset and answers vary, so do look at the preview.
   to emulate. On an i9-13900K, filling 61 values from 381 rows took 86–101 s in the app; with the
   weights left as float32 the same predictions take 9 s, plus about 10 s to load the model once. The
   filled values differ by 0.2 on average (their standard deviation is 49). The model needs about
-  7 GB of memory while the app is open.
+  7 GB of memory; the app gives it back after ten minutes without use, or at once with **Free
+  memory** in the status bar.
 - **TabFM accuracy.** With known values hidden, the mean absolute error on scikit-learn's diabetes
   study was 45.1 with TabFM, 51.9 with gradient boosting and 70.7 with the mean. On its wine data,
   88 % and 90 % of 50 hidden categories were right: TabFM is not always the better choice.
@@ -288,7 +297,8 @@ That is one small dataset and answers vary, so do look at the preview.
   cap. From 1,000 rows, each estimator took 5 s for 100 gaps and 20 s for 3,000. Raise
   `TabFMBackend.DEFAULT_ESTIMATORS` if your data rewards more averaging.
 - **Heavy commands run off-thread.** `AIImpute` and `TextClusterCommand` are marked
-  `heavy = True`, so the window stays responsive with a wait cursor while the model runs.
+  `heavy = True`, so the window stays responsive while the model runs. A strip under the table shows
+  the progress, and **Cancel** gives the window back at once.
 - **Lazy imports.** torch is only imported when you actually cluster or use TabFM, so startup is
   unaffected by these dependencies.
 
@@ -559,6 +569,8 @@ classDiagram
         <<dataclass>>
         +command : Command
         +result : Dataset
+        +profile : DatasetProfile
+        +change : ChangeSummary
     }
 
     class History {
@@ -569,6 +581,8 @@ classDiagram
         +apply(Command) Dataset
         +undo() Dataset
         +redo() Dataset
+        +go_to(cursor) Dataset
+        +rewrite(start, entries) Dataset
         +to_pipeline() list~dict~
         +replay(pipeline) Dataset
     }
@@ -580,6 +594,8 @@ classDiagram
         +profile : DatasetProfile
         +assistant : Assistant
         +open_path(path) Dataset
+        +save_project(path)
+        +load_project(path) Loaded
         +apply_command(Command) Dataset
         +recompute_profile() DatasetProfile
         +undo() Dataset
@@ -729,6 +745,12 @@ Qt's rule — *touch widgets only on the GUI thread* — is enforced by construc
   pool behind a `_busy` guard; `Session.commit()` records it on the GUI thread once the user agrees.
   Opening a file works the same way (`load()` → `adopt()`). A step that fails or is declined
   therefore leaves no trace, and `prepare_all()` gives saved pipelines all-or-nothing behaviour.
+- **Revising a step** is the same thing for the History: `prepare_revision()` carries out the changed
+  step and all later ones, and `commit_revision()` swaps them in. The old steps are kept, so the
+  correction can be undone.
+- **Cancelling.** Each step runs as a `progress.Task`. Code that takes long calls
+  `progress.checkpoint()`, which reports how far it is and raises `Cancelled` once the user has given
+  up. The window does not wait for that: a late result is dropped.
 - `Command.heavy` marks steps that fit models or compute embeddings.
 - `closeEvent` drains the pool so in-flight profiling can't emit into deleted widgets.
 
