@@ -1,13 +1,65 @@
-"""Shared pytest fixtures. These tests exercise the GUI-free core only (no Qt required)."""
+"""Shared pytest fixtures."""
 
 from __future__ import annotations
 
+import os
+from dataclasses import dataclass, field
 from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import polars as pl
 import pytest
 
+from dataset_wrangler.core.config import settings as settings_module
 from dataset_wrangler.core.engine import Dataset
+from dataset_wrangler.core.i18n import set_language
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
+    """Keep tests away from the real settings file, and start each one in English."""
+    folder = tmp_path_factory.mktemp("config")
+    monkeypatch.setattr(settings_module, "CONFIG_PATH", folder / "settings.yaml")
+    set_language("en")
+    yield
+    set_language("en")
+
+
+@dataclass
+class Dialogs:
+    """What the message boxes would have shown, and what the "user" answers."""
+
+    shown: list[str] = field(default_factory=list)
+    answer: object = None
+    #: Returned by the file dialogs as (path, chosen filter).
+    file: tuple[str, str] = ("", "")
+
+
+@pytest.fixture(autouse=True)
+def dialogs(monkeypatch: pytest.MonkeyPatch) -> Dialogs:
+    """Record modal dialogs instead of opening them; an open one would block the test run."""
+    record = Dialogs()
+    try:
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+    except ImportError:  # the core tests do not need Qt
+        return record
+    record.answer = QMessageBox.StandardButton.Discard
+
+    def static(_parent: object, _title: str, text: str, *_: object) -> object:
+        record.shown.append(text)
+        return record.answer
+
+    def execute(box: QMessageBox) -> int:
+        record.shown.append(box.text())
+        return record.answer.value
+
+    for name in ("critical", "warning", "information", "question"):
+        monkeypatch.setattr(QMessageBox, name, staticmethod(static))
+    monkeypatch.setattr(QMessageBox, "exec", execute)
+    for name in ("getOpenFileName", "getSaveFileName"):
+        monkeypatch.setattr(QFileDialog, name, staticmethod(lambda *a, **k: record.file))
+    return record
 
 
 @pytest.fixture

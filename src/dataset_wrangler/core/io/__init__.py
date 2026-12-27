@@ -17,7 +17,10 @@ from dataset_wrangler.core.io.registry import (
     register_writer,
     supported_read_extensions,
     supported_write_extensions,
+    with_known_extension,
     write_dataset,
+    write_filter_for,
+    write_filters,
 )
 
 __all__ = [
@@ -30,5 +33,8 @@ __all__ = [
     "register_writer",
     "supported_read_extensions",
     "supported_write_extensions",
+    "with_known_extension",
     "write_dataset",
+    "write_filter_for",
+    "write_filters",
 ]

@@ -11,6 +11,8 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Slot
 
+from dataset_wrangler.core.errors import explain
+
 # QThreadPool takes ownership of a QRunnable, but the separate signals QObject can be garbage
 # collected before its queued emit is delivered. Holding a strong reference until the worker
 # finishes prevents the "Signal source has been deleted" race.
@@ -49,7 +51,7 @@ class CallableWorker(QRunnable):
         try:
             result = self._fn(*self._args, **self._kwargs)
         except Exception as exc:  # surface any failure to the UI as a message
-            self.signals.failed.emit(str(exc))
+            self.signals.failed.emit(explain(exc))
         else:
             self.signals.finished.emit(result)
 
@@ -76,6 +78,6 @@ class StreamWorker(QRunnable):
                 parts.append(chunk)
                 self.signals.chunk.emit(chunk)
         except Exception as exc:
-            self.signals.failed.emit(str(exc))
+            self.signals.failed.emit(explain(exc))
         else:
             self.signals.finished.emit("".join(parts))

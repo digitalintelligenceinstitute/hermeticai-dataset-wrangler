@@ -14,15 +14,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from dataset_wrangler.core.engine.dataset import Dataset
+from dataset_wrangler.core.profiling.models import DatasetProfile
 from dataset_wrangler.core.transform.base import Command, command_from_dict
 
 
 @dataclass
 class HistoryEntry:
-    """A single applied step: the command and the Dataset it produced."""
+    """A single applied step: the command, the Dataset it produced, and that Dataset's profile."""
 
     command: Command
     result: Dataset
+    #: Kept with the step so that moving through the history never has to compute it again.
+    profile: DatasetProfile | None = None
 
     @property
     def description(self) -> str:
@@ -32,8 +35,9 @@ class HistoryEntry:
 class History:
     """Linear undo/redo history over an initial dataset."""
 
-    def __init__(self, initial: Dataset) -> None:
+    def __init__(self, initial: Dataset, profile: DatasetProfile | None = None) -> None:
         self._initial = initial
+        self._initial_profile = profile
         self._entries: list[HistoryEntry] = []
         # Points at the last *applied* entry; -1 means "at the initial dataset".
         self._cursor = -1
@@ -50,6 +54,22 @@ class History:
     @property
     def initial(self) -> Dataset:
         return self._initial
+
+    @property
+    def initial_profile(self) -> DatasetProfile | None:
+        return self._initial_profile
+
+    @property
+    def profile(self) -> DatasetProfile | None:
+        """The profile of :attr:`current`, if it has been computed."""
+        return self._initial_profile if self._cursor < 0 else self._entries[self._cursor].profile
+
+    @profile.setter
+    def profile(self, profile: DatasetProfile | None) -> None:
+        if self._cursor < 0:
+            self._initial_profile = profile
+        else:
+            self._entries[self._cursor].profile = profile
 
     def can_undo(self) -> bool:
         return self._cursor >= 0
@@ -72,13 +92,25 @@ class History:
     # -- mutation -------------------------------------------------------------------------
 
     def apply(self, command: Command) -> Dataset:
-        """Apply ``command`` to the current dataset, truncating any redoable future."""
+        """Apply ``command`` to the current dataset, truncating any redoable future.
+
+        Raises, and leaves the history as it was, when the command does not fit the data.
+        """
         new_dataset = command.apply(self.current)
+        # Frames are lazy, so a misspelt column would otherwise only surface later, after the
+        # broken step had become part of the history and of everything built on top of it.
+        new_dataset.frame.collect_schema()
+        return self.record(command, new_dataset)
+
+    def record(
+        self, command: Command, result: Dataset, profile: DatasetProfile | None = None
+    ) -> Dataset:
+        """Append a step that has already been carried out on :attr:`current`."""
         # Discard the future if we had undone steps.
         del self._entries[self._cursor + 1 :]
-        self._entries.append(HistoryEntry(command=command, result=new_dataset))
+        self._entries.append(HistoryEntry(command=command, result=result, profile=profile))
         self._cursor = len(self._entries) - 1
-        return new_dataset
+        return result
 
     def undo(self) -> Dataset:
         if not self.can_undo():
@@ -96,6 +128,7 @@ class History:
         """Clear all history; optionally rebase on a new initial dataset."""
         if initial is not None:
             self._initial = initial
+            self._initial_profile = None
         self._entries.clear()
         self._cursor = -1
 

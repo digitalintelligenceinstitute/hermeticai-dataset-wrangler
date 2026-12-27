@@ -34,7 +34,8 @@ class DelimitedReader(DatasetReader):
             path,
             separator=str(sep),
             try_parse_dates=bool(options.get("try_parse_dates", False)),
-            infer_schema_length=int(options.get("infer_schema_length", 10_000)),
+            # None means "look at every row before deciding on column types".
+            infer_schema_length=options.get("infer_schema_length", 10_000),  # type: ignore[arg-type]
             ignore_errors=bool(options.get("ignore_errors", False)),
             encoding=str(options.get("encoding", "utf8-lossy")),
         )

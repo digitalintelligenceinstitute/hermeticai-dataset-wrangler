@@ -43,8 +43,11 @@ class DatasetWriter(ABC):
     label: str = ""
 
     @abstractmethod
-    def write(self, dataset: Dataset, path: Path, **options: object) -> None:
-        """Materialise ``dataset`` and write it to ``path``."""
+    def write(self, dataset: Dataset, path: Path, **options: object) -> list[str] | None:
+        """Materialise ``dataset`` and write it to ``path``.
+
+        May return notes for the user about anything the format could not store as it was.
+        """
         raise NotImplementedError
 
 

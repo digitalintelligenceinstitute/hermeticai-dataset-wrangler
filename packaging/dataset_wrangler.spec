@@ -46,8 +46,9 @@ for pkg in (
     binaries += pkg_binaries
     hiddenimports += pkg_hidden
 
-# Optional statistical readers — only pulled in if present in the build env.
-for optional in ("pyreadstat", "pyreadr"):
+# File-format libraries that are imported by name at run time, so PyInstaller cannot see them.
+# Only pulled in if present in the build env.
+for optional in ("pyreadstat", "pyreadr", "xlsxwriter", "fastexcel"):
     try:
         __import__(optional)
         hiddenimports.append(optional)
@@ -63,7 +64,7 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[],
     runtime_hooks=[],
-    excludes=["tkinter", "matplotlib", "PyQt5", "PyQt6"],
+    excludes=["tkinter", "PyQt5", "PyQt6"],  # matplotlib must stay: the charts are drawn with it
     noarchive=False,
 )
 pyz = PYZ(a.pure)

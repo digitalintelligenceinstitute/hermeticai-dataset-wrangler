@@ -6,10 +6,12 @@ profiling) runs in the global thread pool so the window stays responsive on larg
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import Qt, QThreadPool
-from PySide6.QtGui import QAction, QActionGroup, QGuiApplication, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
@@ -26,9 +28,15 @@ from PySide6.QtWidgets import (
 
 from dataset_wrangler.core.codegen import to_pandas_script, to_polars_script, to_yaml_pipeline
 from dataset_wrangler.core.config import save_settings
+from dataset_wrangler.core.errors import explain
 from dataset_wrangler.core.i18n import set_language, tr
-from dataset_wrangler.core.io import read_filter_string
-from dataset_wrangler.core.profiling import DatasetProfile
+from dataset_wrangler.core.io import (
+    read_filter_string,
+    supported_write_extensions,
+    with_known_extension,
+    write_filter_for,
+    write_filters,
+)
 from dataset_wrangler.core.transform.base import Command
 from dataset_wrangler.core.transform.commands import FilterRows
 from dataset_wrangler.ui import theme
@@ -41,7 +49,7 @@ from dataset_wrangler.ui.panels import (
     QualityPanel,
     VizPanel,
 )
-from dataset_wrangler.ui.session import Session
+from dataset_wrangler.ui.session import Loaded, Prepared, Session
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
 
 
@@ -51,10 +59,11 @@ class MainWindow(QMainWindow):
         self.session = session or Session()
         set_language(self.session.settings.ui.language)
         self._pool = QThreadPool.globalInstance()
-        self._busy = False  # True while a heavy (model) command runs off-thread
+        self._busy = False  # True while a file or a step is being worked on off-thread
+        self._closing = False  # True once the user has decided what happens to unsaved steps
         self._docks: list[QDockWidget] = []  # for the View menu's show/hide toggles
 
-        self.setWindowTitle(f"{theme.APP_NAME} — {tr('app.subtitle')}")
+        self._update_title()
         self.setWindowIcon(theme.brand_icon())
         self.resize(1320, 840)
 
@@ -72,9 +81,9 @@ class MainWindow(QMainWindow):
         # SQL-like filter bar.
         filter_row = QHBoxLayout()
         self._filter_input = QLineEdit()
-        self._filter_input.setPlaceholderText("SQL filter, e.g.  age > 35 AND gender = 'F'")
+        self._filter_input.setPlaceholderText(tr("filter.placeholder"))
         self._filter_input.returnPressed.connect(self._apply_filter)
-        filter_btn = QPushButton("Filter")
+        filter_btn = QPushButton(tr("filter.apply"))
         filter_btn.setProperty("primary", True)
         filter_btn.clicked.connect(self._apply_filter)
         filter_row.addWidget(self._filter_input)
@@ -100,7 +109,7 @@ class MainWindow(QMainWindow):
         self._history_panel.undo_requested.connect(self._on_undo)
         self._history_panel.redo_requested.connect(self._on_redo)
         self._quality_panel.command_approved.connect(self._apply_command)
-        self._assistant_panel.command_approved.connect(self._apply_command)
+        self._assistant_panel.command_approved.connect(self._apply_proposal)
 
         self._add_dock(tr("panel.profile"), self._profile_panel, Qt.DockWidgetArea.RightDockWidgetArea)
         self._add_dock(tr("panel.history"), self._history_panel, Qt.DockWidgetArea.RightDockWidgetArea)
@@ -134,15 +143,15 @@ class MainWindow(QMainWindow):
 
         save_action = QAction(tr("menu.file.save"), self)
         save_action.setShortcut(QKeySequence.StandardKey.SaveAs)
-        save_action.triggered.connect(self._save_file)
+        save_action.triggered.connect(lambda: self._save_file())
         file_menu.addAction(save_action)
 
         file_menu.addSeparator()
-        export_menu = file_menu.addMenu("Export pipeline")
+        export_menu = file_menu.addMenu(tr("menu.file.export_pipeline"))
         for label, handler in (
-            ("Polars script (.py)", lambda: self._export_script("polars")),
-            ("pandas script (.py)", lambda: self._export_script("pandas")),
-            ("YAML pipeline (.yaml)", self._export_yaml),
+            (tr("export.polars"), lambda: self._export_script("polars")),
+            (tr("export.pandas"), lambda: self._export_script("pandas")),
+            (tr("export.yaml"), self._export_yaml),
         ):
             action = QAction(label, self)
             action.triggered.connect(handler)
@@ -153,7 +162,7 @@ class MainWindow(QMainWindow):
         exit_action.triggered.connect(self.close)
         file_menu.addAction(exit_action)
 
-        edit_menu = menubar.addMenu("Edit")
+        edit_menu = menubar.addMenu(tr("menu.edit"))
         undo_action = QAction(tr("history.undo"), self)
         undo_action.setShortcut(QKeySequence.StandardKey.Undo)
         undo_action.triggered.connect(self._on_undo)
@@ -232,49 +241,160 @@ class MainWindow(QMainWindow):
     def _open_guide(self) -> None:
         GuideDialog(self).exec()
 
+    # -- background work ------------------------------------------------------------------
+
+    def _run(
+        self,
+        task: Callable[[], Any],
+        done: Callable[[Any], None],
+        *,
+        message: str,
+        failed: Callable[[str], None] | None = None,
+    ) -> bool:
+        """Run ``task`` off-thread, then ``done(result)`` or ``failed(message)`` in the window.
+
+        Only one task runs at a time, because each one builds on the dataset the previous one left.
+        Returns False, without doing anything, when another task is still running.
+        """
+        if self._busy:
+            self.statusBar().showMessage(tr("status.busy"), 4000)
+            return False
+        self._set_busy(True, message)
+
+        def finish(result: Any) -> None:
+            self._set_busy(False)
+            done(result)
+
+        def fail(error: str) -> None:
+            self._set_busy(False)
+            (failed or self._show_error)(error)
+
+        worker = CallableWorker(task)
+        worker.signals.finished.connect(finish)
+        worker.signals.failed.connect(fail)
+        run_worker(worker, self._pool)
+        return True
+
+    def _set_busy(self, busy: bool, message: str = "") -> None:
+        self._busy = busy
+        if busy:
+            QGuiApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
+            self.statusBar().showMessage(message)
+        else:
+            QGuiApplication.restoreOverrideCursor()
+            self.statusBar().showMessage(tr("status.ready"))
+
+    def _show_error(self, message: str) -> None:
+        QMessageBox.warning(self, tr("app.title"), message)
+
+    # -- unsaved work ---------------------------------------------------------------------
+
+    def _ask_about_unsaved(self) -> QMessageBox.StandardButton:
+        buttons = QMessageBox.StandardButton
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(tr("app.title"))
+        box.setText(tr("unsaved.title"))
+        box.setInformativeText(tr("unsaved.text"))
+        box.setStandardButtons(buttons.Save | buttons.Discard | buttons.Cancel)
+        box.button(buttons.Save).setText(tr("unsaved.save"))
+        box.button(buttons.Discard).setText(tr("unsaved.discard"))
+        box.button(buttons.Cancel).setText(tr("unsaved.cancel"))
+        box.setDefaultButton(buttons.Save)
+        return buttons(box.exec())
+
+    def _when_safe(self, proceed: Callable[[], None]) -> None:
+        """Call ``proceed`` once the unsaved steps are saved or knowingly given up."""
+        if not self.session.has_unsaved_steps():
+            proceed()
+            return
+        answer = self._ask_about_unsaved()
+        if answer == QMessageBox.StandardButton.Discard:
+            proceed()
+        elif answer == QMessageBox.StandardButton.Save:
+            self._save_file(then=proceed)
+
     # -- file IO --------------------------------------------------------------------------
 
     def _open_file(self) -> None:
+        if self._busy:
+            self.statusBar().showMessage(tr("status.busy"), 4000)
+            return
+        self._when_safe(self._choose_file)
+
+    def _choose_file(self) -> None:
         start_dir = self.session.settings.last_directory or str(Path.home())
         path, _ = QFileDialog.getOpenFileName(
             self, tr("menu.file.open"), start_dir, read_filter_string()
         )
-        if not path:
-            return
-        self.statusBar().showMessage(tr("status.loading", name=Path(path).name))
+        if path:
+            self._load_file(path)
 
-        def load() -> DatasetProfile:
-            self.session.open_path(path)
-            return self.session.recompute_profile()
-
-        worker = CallableWorker(load)
-        worker.signals.finished.connect(lambda profile: self._on_loaded(path, profile))
-        worker.signals.failed.connect(self._on_load_failed)
-        run_worker(worker, self._pool)
-
-    def _on_loaded(self, path: str, profile: DatasetProfile) -> None:
-        self.session.settings.last_directory = str(Path(path).parent)
-        self._refresh_all(profile)
-        ov = profile.overview
-        self.statusBar().showMessage(tr("status.loaded", rows=ov.n_rows, cols=ov.n_columns))
-
-    def _on_load_failed(self, error: str) -> None:
-        QMessageBox.critical(self, tr("app.title"), tr("error.open_failed", error=error))
-        self.statusBar().showMessage(tr("status.ready"))
-
-    def _save_file(self) -> None:
-        if self.session.dataset is None:
-            return
-        path, _ = QFileDialog.getSaveFileName(
-            self, tr("menu.file.save"), self.session.settings.last_directory
+    def _load_file(self, path: str, **options: object) -> None:
+        self._run(
+            lambda: self.session.load(path, **options),
+            lambda loaded: self._on_loaded(path, loaded),
+            message=tr("status.loading", name=Path(path).name),
+            failed=lambda error: self._show_error(tr("error.open_failed", error=error)),
         )
-        if not path:
+
+    def _on_loaded(self, path: str, loaded: Loaded) -> None:
+        self.session.adopt(loaded)
+        self._remember_directory(path)
+        # Proposals and answers about the previous file do not apply to this one.
+        self._assistant_panel.reset()
+        self._filter_input.clear()
+        self._refresh_all()
+        ov = loaded.profile.overview
+        self.statusBar().showMessage(
+            tr("status.loaded", rows=f"{ov.n_rows:,}", cols=f"{ov.n_columns:,}")
+        )
+
+    def _remember_directory(self, path: str) -> None:
+        self.session.settings.last_directory = str(Path(path).parent)
+        save_settings(self.session.settings)
+
+    def _save_file(self, then: Callable[[], None] | None = None) -> None:
+        """Ask for a file name and save; ``then`` runs only if the data was really saved."""
+        dataset = self.session.dataset
+        if dataset is None:
             return
-        try:
-            self.session.save_path(path)
-            self.statusBar().showMessage(f"Saved → {path}")
-        except Exception as exc:  # noqa: BLE001 - surfaced to the user
-            QMessageBox.critical(self, tr("app.title"), str(exc))
+        source_ext = dataset.source_path.suffix.lower() if dataset.source_path else ""
+        ext = source_ext if source_ext in supported_write_extensions() else ".csv"
+        suggestion = Path(self.session.settings.last_directory) / (
+            f"{dataset.name}_{tr('file.cleaned')}{ext}"
+        )
+        chosen, chosen_filter = QFileDialog.getSaveFileName(
+            self, tr("menu.file.save"), str(suggestion), ";;".join(write_filters()),
+            write_filter_for(ext),
+        )
+        if not chosen:
+            return
+        path = with_known_extension(chosen, chosen_filter)
+        # The file dialog asked about the name as typed; this is a different one.
+        if str(path) != str(Path(chosen)) and path.exists() and not self._may_overwrite(path):
+            return
+
+        def saved(notes: list[str]) -> None:
+            self.session.mark_saved()
+            self._remember_directory(str(path))
+            self._update_title()
+            if notes:
+                QMessageBox.information(self, tr("app.title"), "\n\n".join(notes))
+            self.statusBar().showMessage(tr("status.saved", path=path))
+            if then is not None:
+                then()
+
+        self._run(
+            lambda: self.session.save_path(path),
+            saved,
+            message=tr("status.saving", name=path.name),
+            failed=lambda error: self._show_error(tr("error.save_failed", error=error)),
+        )
+
+    def _may_overwrite(self, path: Path) -> bool:
+        answer = QMessageBox.question(self, tr("app.title"), tr("file.overwrite", name=path.name))
+        return answer == QMessageBox.StandardButton.Yes
 
     # -- transformations ------------------------------------------------------------------
 
@@ -284,84 +404,75 @@ class MainWindow(QMainWindow):
             self._apply_command(FilterRows(predicate))
 
     def _apply_command(self, command: Command) -> None:
-        if self._busy:
-            return  # a heavy operation is in progress; ignore new work until it finishes
-        if getattr(command, "heavy", False):
-            self._apply_command_async(command)
-            return
-        try:
-            self.session.apply_command(command)
-        except Exception as exc:  # noqa: BLE001 - bad filter etc. surfaced to the user
-            QMessageBox.warning(self, tr("app.title"), str(exc))
-            return
-        self._reprofile_and_refresh()
+        def report(applied: bool, message: str) -> None:
+            if not applied:
+                self._show_error(message)
 
-    def _apply_command_async(self, command: Command) -> None:
-        """Apply a heavy command (model fit / embedding) off the main thread."""
-        self._set_busy(True)
+        self._try_command(command, report)
 
-        def work() -> None:
-            self.session.apply_command(command)
+    def _apply_proposal(self, command: Command) -> None:
+        """Apply a step the assistant proposed and tell the panel how it went."""
+        self._try_command(command, lambda applied, message: self._assistant_panel.report(
+            command, applied, message
+        ))
 
-        worker = CallableWorker(work)
-        worker.signals.finished.connect(lambda _=None: self._on_heavy_finished())
-        worker.signals.failed.connect(self._on_heavy_failed)
-        run_worker(worker, self._pool)
+    def _try_command(self, command: Command, report: Callable[[bool, str], None]) -> None:
+        """Carry out ``command``; it joins the history only if it works on the whole dataset."""
 
-    def _on_heavy_finished(self) -> None:
-        self._set_busy(False)
-        self._reprofile_and_refresh()
+        def done(prepared: Prepared) -> None:
+            self.session.commit(prepared)
+            self._refresh_all()
+            report(True, "")
 
-    def _on_heavy_failed(self, error: str) -> None:
-        self._set_busy(False)
-        self.statusBar().showMessage(tr("status.ready"))
-        QMessageBox.warning(self, tr("app.title"), error)
-
-    def _set_busy(self, busy: bool) -> None:
-        self._busy = busy
-        if busy:
-            QGuiApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            self.statusBar().showMessage(tr("status.working"))
-        else:
-            QGuiApplication.restoreOverrideCursor()
-            self.statusBar().showMessage(tr("status.ready"))
+        started = self._run(
+            lambda: self.session.prepare(command),
+            done,
+            message=tr("status.working_model" if command.heavy else "status.working"),
+            failed=lambda error: report(False, error),
+        )
+        if not started:
+            report(False, tr("status.busy"))
 
     def _on_undo(self) -> None:
-        if self._busy:
-            return
-        self.session.undo()
-        self._reprofile_and_refresh()
+        if not self._busy and self.session.can_undo():
+            self.session.undo()
+            self._refresh_after_moving()
 
     def _on_redo(self) -> None:
-        if self._busy:
+        if not self._busy and self.session.can_redo():
+            self.session.redo()
+            self._refresh_after_moving()
+
+    def _refresh_after_moving(self) -> None:
+        if self.session.profile is not None:
+            self._refresh_all()
             return
-        self.session.redo()
-        self._reprofile_and_refresh()
-
-    def _reprofile_and_refresh(self) -> None:
-        if self.session.dataset is None:
-            return
-
-        def work() -> DatasetProfile:
-            return self.session.recompute_profile()
-
-        worker = CallableWorker(work)
-        worker.signals.finished.connect(self._refresh_all)
-        worker.signals.failed.connect(lambda e: self.statusBar().showMessage(e))
-        run_worker(worker, self._pool)
+        self._run(
+            self.session.recompute_profile,
+            lambda _: self._refresh_all(),
+            message=tr("status.working"),
+        )
 
     # -- refresh --------------------------------------------------------------------------
 
-    def _refresh_all(self, profile: DatasetProfile | None = None) -> None:
+    def _refresh_all(self) -> None:
+        """Show the current dataset in the table and in every panel."""
         dataset = self.session.dataset
         if dataset is not None:
-            page = dataset.head(self.session.settings.ui.table_page_size)
-            self._table_model.set_frame(page)
-        if profile is not None:
-            self._profile_panel.show_profile(profile)
+            self._table_model.set_frame(dataset.head(self.session.settings.ui.table_page_size))
+        if self.session.profile is not None:
+            self._profile_panel.show_profile(self.session.profile)
         self._history_panel.update_history(self.session.history)
         self._quality_panel.refresh_columns()
         self._viz_panel.refresh_columns()
+        self._update_title()
+
+    def _update_title(self) -> None:
+        name = f"{theme.APP_NAME} — {tr('app.subtitle')}"
+        dataset = self.session.dataset
+        # Qt shows "[*]" as an asterisk while the window is marked as modified.
+        self.setWindowTitle(f"{dataset.name}[*] — {name}" if dataset is not None else name)
+        self.setWindowModified(dataset is not None and self.session.has_unsaved_steps())
 
     # -- exports --------------------------------------------------------------------------
 
@@ -369,32 +480,47 @@ class MainWindow(QMainWindow):
         return self.session.history.applied_commands() if self.session.history else []
 
     def _export_script(self, flavour: str) -> None:
-        if not self._commands():
-            QMessageBox.information(self, tr("app.title"), tr("history.empty"))
-            return
-        path, _ = QFileDialog.getSaveFileName(self, "Export script", "", "Python (*.py)")
-        if not path:
-            return
-        code = (to_polars_script if flavour == "polars" else to_pandas_script)(self._commands())
-        Path(path).write_text(code, encoding="utf-8")
-        self.statusBar().showMessage(f"Exported {flavour} script → {path}")
+        make = to_polars_script if flavour == "polars" else to_pandas_script
+        self._export(lambda: make(self._commands()), "Python (*.py)", ".py")
 
     def _export_yaml(self) -> None:
+        self._export(lambda: to_yaml_pipeline(self._commands()), "YAML (*.yaml *.yml)", ".yaml")
+
+    def _export(self, make: Callable[[], str], file_filter: str, ext: str) -> None:
         if not self._commands():
             QMessageBox.information(self, tr("app.title"), tr("history.empty"))
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export pipeline", "", "YAML (*.yaml *.yml)")
-        if not path:
+        folder = self.session.settings.last_directory
+        name, _ = QFileDialog.getSaveFileName(
+            self, tr("menu.file.export_pipeline"), folder, file_filter
+        )
+        if not name:
             return
-        Path(path).write_text(to_yaml_pipeline(self._commands()), encoding="utf-8")
-        self.statusBar().showMessage(f"Exported pipeline → {path}")
+        path = Path(name) if Path(name).suffix else Path(name + ext)
+        try:
+            path.write_text(make(), encoding="utf-8")
+        except OSError as exc:
+            self._show_error(tr("error.save_failed", error=explain(exc)))
+            return
+        self.statusBar().showMessage(tr("status.saved", path=path))
 
     # -- misc -----------------------------------------------------------------------------
 
-    def closeEvent(self, event: object) -> None:  # noqa: N802 - Qt override
-        """Let in-flight profiling/IO workers finish before the widgets are torn down."""
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt override
+        if not self._closing and self.session.has_unsaved_steps():
+            answer = self._ask_about_unsaved()
+            if answer != QMessageBox.StandardButton.Discard:
+                event.ignore()
+                if answer == QMessageBox.StandardButton.Save:
+                    self._save_file(then=self._close_for_good)
+                return
+        # Let in-flight workers finish before the widgets are torn down.
         self._pool.waitForDone(3000)
         super().closeEvent(event)
+
+    def _close_for_good(self) -> None:
+        self._closing = True
+        self.close()
 
     def _open_codebook(self) -> None:
         if self.session.dataset is None:

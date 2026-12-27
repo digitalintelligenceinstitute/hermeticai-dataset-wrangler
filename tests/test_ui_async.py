@@ -1,4 +1,4 @@
-"""Heavy commands (model fit / embedding) run off the main thread and don't block the UI."""
+"""Commands run off the main thread and don't block the UI."""
 
 from __future__ import annotations
 
@@ -44,7 +44,8 @@ def _window(app):
     )
     win = MainWindow(Session(AppSettings()))
     win.session.history = History(Dataset.from_frame(df.lazy(), name="d"))
-    win._refresh_all(win.session.recompute_profile())
+    win.session.recompute_profile()
+    win._refresh_all()
     return win
 
 
@@ -59,8 +60,7 @@ def test_heavy_command_runs_async_and_completes(app) -> None:
     # Dispatched asynchronously: the window is marked busy immediately, not after the model runs.
     assert win._busy is True
 
-    _pump(app)   # apply worker
-    _pump(app)   # reprofile worker
+    _pump(app)
 
     assert win._busy is False
     assert win.session.dataset.collect().get_column("income").null_count() == 0
@@ -68,10 +68,13 @@ def test_heavy_command_runs_async_and_completes(app) -> None:
     win.close()
 
 
-def test_light_command_stays_synchronous(app) -> None:
+def test_light_command_joins_the_history_only_once_it_worked(app) -> None:
     win = _window(app)
     win._apply_command(DropColumns(["edu"]))
-    # Light commands apply inline; no busy state is entered.
+    # Even a light step is carried out on the whole dataset before it is recorded.
+    assert win.session.history.entries() == []
+    _pump(app)
     assert win._busy is False
     assert "edu" not in win.session.dataset.columns
+    assert win.session.profile.overview.n_columns == 2
     win.close()

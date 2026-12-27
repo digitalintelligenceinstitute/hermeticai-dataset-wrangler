@@ -41,6 +41,8 @@ class AssistantReply:
 
     message: str
     proposed: list[ProposedCommand] = field(default_factory=list)
+    #: Names of proposed operations that do not exist or had unusable parameters.
+    skipped: list[str] = field(default_factory=list)
     #: Raw model output, kept for debugging / transparency.
     raw: str = ""
 
@@ -104,9 +106,12 @@ class Assistant:
 
         message = str(payload.get("message", "")).strip()
         proposed: list[ProposedCommand] = []
-        for entry in payload.get("commands", []) or []:
+        skipped: list[str] = []
+        entries = payload.get("commands") or []
+        for entry in entries if isinstance(entries, list) else [entries]:
             cmd = _safe_build_command(entry)
             if cmd is None:
+                skipped.append(str(entry.get("op", "?") if isinstance(entry, dict) else entry))
                 continue
             proposed.append(
                 ProposedCommand(
@@ -120,7 +125,7 @@ class Assistant:
         prose_outside = _JSON_FENCE.sub("", raw).strip()
         if prose_outside and prose_outside != message:
             message = (prose_outside + "\n\n" + message).strip() if message else prose_outside
-        return AssistantReply(message=message, proposed=proposed, raw=raw)
+        return AssistantReply(message=message, proposed=proposed, skipped=skipped, raw=raw)
 
 
 def _safe_build_command(entry: dict) -> Command | None:
@@ -129,5 +134,5 @@ def _safe_build_command(entry: dict) -> Command | None:
         return None
     try:
         return command_from_dict({"op": entry["op"], "params": entry.get("params", {})})
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         return None

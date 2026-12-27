@@ -7,10 +7,14 @@ a given extension.
 
 from __future__ import annotations
 
+import os
+import re
 from pathlib import Path
 from typing import TypeVar
+from uuid import uuid4
 
 from dataset_wrangler.core.engine.dataset import Dataset
+from dataset_wrangler.core.i18n import tr
 from dataset_wrangler.core.io.base import (
     DatasetReader,
     DatasetWriter,
@@ -63,10 +67,21 @@ def read_dataset(path: Path | str, **options: object) -> Dataset:
     return reader_for(path).read(path, **options)
 
 
-def write_dataset(dataset: Dataset, path: Path | str, **options: object) -> None:
-    """Write ``dataset`` to ``path`` using the registered writer for its extension."""
+def write_dataset(dataset: Dataset, path: Path | str, **options: object) -> list[str]:
+    """Write ``dataset`` to ``path`` using the registered writer for its extension.
+
+    The data is written next to the target first and moved into place when complete, so a failed
+    save never damages the file that was there. Returns notes about anything the format changed.
+    """
     path = Path(path)
-    writer_for(path).write(dataset, path, **options)
+    writer = writer_for(path)
+    draft = path.with_name(f".saving-{uuid4().hex}{path.suffix}")
+    try:
+        notes = writer.write(dataset, draft, **options)
+        os.replace(draft, path)
+    finally:
+        draft.unlink(missing_ok=True)
+    return notes or []
 
 
 def supported_read_extensions() -> list[str]:
@@ -79,11 +94,39 @@ def supported_write_extensions() -> list[str]:
 
 def read_filter_string() -> str:
     """Build a Qt file-dialog filter string covering every registered read format."""
-    groups: dict[str, list[str]] = {}
-    for ext, reader in _READERS.items():
-        groups.setdefault(reader.label or ext, []).append(f"*{ext}")
     all_globs = " ".join(sorted(f"*{e}" for e in _READERS))
-    parts = [f"All supported ({all_globs})"]
-    parts += [f"{label} ({' '.join(sorted(globs))})" for label, globs in sorted(groups.items())]
-    parts.append("All files (*.*)")
+    parts = [f"{tr('io.all_supported')} ({all_globs})"]
+    parts += _filters(_READERS)
+    parts.append(f"{tr('io.all_files')} (*.*)")
     return ";;".join(parts)
+
+
+def write_filters() -> list[str]:
+    """Qt file-dialog filters for saving, one per format. Each lists its usual extension first."""
+    return _filters(_WRITERS)
+
+
+def write_filter_for(ext: str) -> str:
+    """The entry of :func:`write_filters` that covers ``ext`` (the first one if none does)."""
+    filters = write_filters()
+    return next((f for f in filters if ext.lower() in _extensions_in(f)), filters[0])
+
+
+def with_known_extension(path: Path | str, chosen_filter: str) -> Path:
+    """Add the extension of the chosen format to a file name typed without one."""
+    path = Path(path)
+    if normalise_ext(path) in _WRITERS:
+        return path
+    extensions = _extensions_in(chosen_filter) or [".csv"]
+    return path.with_name(path.name + extensions[0])
+
+
+def _filters(handlers: dict[str, DatasetReader] | dict[str, DatasetWriter]) -> list[str]:
+    groups: dict[str, list[str]] = {}
+    for ext, handler in handlers.items():
+        groups.setdefault(handler.label or ext, []).append(f"*{ext}")
+    return [f"{label} ({' '.join(globs)})" for label, globs in sorted(groups.items())]
+
+
+def _extensions_in(file_filter: str) -> list[str]:
+    return re.findall(r"\*(\.\w+)", file_filter)

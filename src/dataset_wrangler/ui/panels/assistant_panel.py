@@ -38,7 +38,7 @@ from dataset_wrangler.ui.workers import CallableWorker, run_worker
 class ProposalCard(QFrame):
     """A single proposed command with Apply / Reject actions."""
 
-    applied = Signal(object)   # emits the Command
+    applied = Signal(object)   # emits self
     rejected = Signal(object)  # emits self
 
     def __init__(self, proposal: ProposedCommand, parent: QWidget | None = None) -> None:
@@ -53,9 +53,9 @@ class ProposalCard(QFrame):
         layout.addWidget(title)
 
         for label, text in (
-            ("Why", proposal.rationale),
-            ("Risks", proposal.risks),
-            ("Expected", proposal.expected),
+            (tr("assistant.why"), proposal.rationale),
+            (tr("assistant.risks"), proposal.risks),
+            (tr("assistant.expected"), proposal.expected),
         ):
             if text:
                 row = QLabel(f"<i>{label}:</i> {escape(text)}")
@@ -72,9 +72,13 @@ class ProposalCard(QFrame):
         buttons.addWidget(apply_btn)
         layout.addLayout(buttons)
 
+    @property
+    def command(self) -> Command:
+        return self._proposal.command
+
     def _on_apply(self) -> None:
-        self.applied.emit(self._proposal.command)
-        self.setDisabled(True)
+        self.setDisabled(True)  # until the main window reports how it went
+        self.applied.emit(self)
 
 
 class AssistantPanel(QWidget):
@@ -87,6 +91,8 @@ class AssistantPanel(QWidget):
         self._session = session
         self._pool = QThreadPool.globalInstance()
         self._chat_history: list[dict[str, str]] = []
+        self._pending: ProposalCard | None = None  # the card whose step is being carried out
+        self._conversation = 0  # changes with the dataset, so a late reply can be recognised
 
         layout = QVBoxLayout(self)
 
@@ -120,7 +126,7 @@ class AssistantPanel(QWidget):
         if not text:
             return
         if self._session.dataset is None:
-            self._append("system", "Open a dataset first.")
+            self._append("system", tr("assistant.no_dataset"))
             return
         self._input.clear()
         self._append("user", text)
@@ -140,9 +146,19 @@ class AssistantPanel(QWidget):
                     tr("assistant.disconnected", url=url) + f"\n({exc})"
                 ) from exc
 
+        conversation = self._conversation
+
+        def finished(reply: AssistantReply) -> None:
+            if conversation == self._conversation:
+                self._on_reply(text, reply)
+
+        def failed(error: str) -> None:
+            if conversation == self._conversation:
+                self._on_failed(error)
+
         worker = CallableWorker(task)
-        worker.signals.finished.connect(lambda reply: self._on_reply(text, reply))
-        worker.signals.failed.connect(self._on_failed)
+        worker.signals.finished.connect(finished)
+        worker.signals.failed.connect(failed)
         run_worker(worker, self._pool)
 
     def _on_reply(self, user_text: str, reply: AssistantReply) -> None:
@@ -153,6 +169,8 @@ class AssistantPanel(QWidget):
             self._append("assistant", reply.message)
         for proposal in reply.proposed:
             self._add_card(proposal)
+        if reply.skipped:
+            self._append("system", tr("assistant.skipped", ops=", ".join(reply.skipped)))
 
     def _on_failed(self, error: str) -> None:
         # ``error`` already carries the right wording: connection problems are rephrased with the
@@ -170,18 +188,40 @@ class AssistantPanel(QWidget):
         # Insert above the trailing stretch.
         self._cards_layout.insertWidget(self._cards_layout.count() - 1, card)
 
-    def _on_card_applied(self, command: Command) -> None:
-        self.command_approved.emit(command)
-        self._append("system", f"Applied: {command.describe()}")
+    def _on_card_applied(self, card: ProposalCard) -> None:
+        if self._pending is not None:
+            card.setEnabled(True)
+            self._append("system", tr("status.busy"))
+            return
+        self._pending = card
+        self.command_approved.emit(card.command)
+
+    def report(self, command: Command, applied: bool, message: str = "") -> None:
+        """Called by the main window once it knows whether a proposed step worked."""
+        card, self._pending = self._pending, None
+        if applied:
+            self._append("system", tr("assistant.applied", step=command.describe()))
+            if card is not None:
+                self._on_card_rejected(card)
+            return
+        if card is not None:
+            card.setEnabled(True)
+        if message:
+            self._append("system", tr("assistant.not_applied", error=message))
 
     def _on_card_rejected(self, card: ProposalCard) -> None:
         card.setParent(None)
         card.deleteLater()
 
-    def clear_cards(self) -> None:
+    def reset(self) -> None:
+        """Forget the conversation; it was about a dataset that is no longer open."""
+        self._conversation += 1
+        self._pending = None
+        self._chat_history.clear()
+        self._log.clear()
+        self._set_busy(False)
         while self._cards_layout.count() > 1:
-            item = self._cards_layout.takeAt(0)
-            widget = item.widget()
+            widget = self._cards_layout.takeAt(0).widget()
             if widget is not None:
                 widget.deleteLater()
 
@@ -191,7 +231,7 @@ class AssistantPanel(QWidget):
         colors = {"user": "#2b6cb0", "assistant": "#276749", "system": "#975a16"}
         color = colors.get(role, "#333")
         safe = escape(text).replace("\n", "<br>")
-        self._log.append(f'<p style="color:{color}"><b>{role}:</b> {safe}</p>')
+        self._log.append(f'<p style="color:{color}"><b>{tr("assistant.role." + role)}:</b> {safe}</p>')
 
     def _set_busy(self, busy: bool) -> None:
         self._send_btn.setEnabled(not busy)

@@ -73,7 +73,10 @@ class Dataset:
         return len(self.columns)
 
     def dtype_of(self, column: str) -> pl.DataType:
-        return self.schema[column]
+        try:
+            return self.schema[column]
+        except KeyError:
+            raise pl.exceptions.ColumnNotFoundError(f'"{column}" not found') from None
 
     # -- previews & materialisation -------------------------------------------------------
 

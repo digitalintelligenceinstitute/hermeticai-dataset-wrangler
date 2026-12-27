@@ -19,7 +19,8 @@ dependencies = [
     "duckdb>=1.0",
     "pyarrow>=15.0",
     # --- IO / formats ---
-    "openpyxl>=3.1",          # .xlsx (write, and read fallback)
+    "xlsxwriter>=3.1",        # .xlsx write (used by Polars)
+    "openpyxl>=3.1",          # .xlsx read fallback
     "fastexcel>=0.10",        # .xlsx fast read via calamine (used by Polars)
     "pyreadstat>=1.2",        # .sav (SPSS), .dta (Stata)
     # --- Quality / fuzzy / outliers / imputation ---
