@@ -12,6 +12,7 @@ cannot be read or a step that does not fit the data therefore leaves the open wo
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,11 +20,14 @@ import polars as pl
 
 from dataset_wrangler.core.config import AppSettings, get_settings
 from dataset_wrangler.core.engine import Dataset, DuckSession
+from dataset_wrangler.core.errors import explain
 from dataset_wrangler.core.history import History
+from dataset_wrangler.core.i18n import tr
 from dataset_wrangler.core.io import read_dataset, write_dataset
 from dataset_wrangler.core.llm import Assistant, LLMClient
 from dataset_wrangler.core.profiling import DatasetProfile, profile_dataset
 from dataset_wrangler.core.transform.base import Command
+from dataset_wrangler.core.transform.change import ChangeSummary, summarise_change
 
 # A step's result is kept in memory when it is at most this big, so that later steps, scrolling and
 # undo do not recompute it from the file. Bigger results stay lazy.
@@ -47,6 +51,7 @@ class Prepared:
     base: Dataset
     result: Dataset
     profile: DatasetProfile
+    change: ChangeSummary
 
 
 class Session:
@@ -147,11 +152,30 @@ class Session:
 
         Raises when the command does not fit the data. Safe to call from a worker thread.
         """
+        return self.prepare_all([command])[0]
+
+    def prepare_all(self, commands: Sequence[Command]) -> list[Prepared]:
+        """Carry out several commands, each on the result of the one before. All or nothing."""
         if self.history is None:
             raise RuntimeError("No dataset is open.")
-        base = self.history.current
-        result, profile = self._evaluate(command.apply(base), self._memory_in_use())
-        return Prepared(command, base, result, profile)
+        base, in_use = self.history.current, self._memory_in_use()
+        rows = self.history.profile.overview.n_rows if self.history.profile else base.row_count()
+        steps: list[Prepared] = []
+        for number, command in enumerate(commands, start=1):
+            try:
+                result, profile = self._evaluate(command.apply(base), in_use)
+                change = summarise_change(command, base, result, rows, profile.overview.n_rows)
+            except Exception as exc:
+                if len(commands) == 1:
+                    raise
+                raise RuntimeError(tr(
+                    "error.step_failed", n=number, step=command.describe(), error=explain(exc)
+                )) from exc
+            steps.append(Prepared(command, base, result, profile, change))
+            base, rows = result, profile.overview.n_rows
+            if profile.overview.memory_bytes <= _IN_MEMORY_STEP_BYTES:
+                in_use += profile.overview.memory_bytes
+        return steps
 
     def commit(self, prepared: Prepared) -> Dataset:
         """Record a prepared step in the history (undoable)."""

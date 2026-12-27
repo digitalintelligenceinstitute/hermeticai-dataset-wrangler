@@ -79,6 +79,28 @@ def tr(key: str, /, **params: object) -> str:
     return _translator.gettext(key, **params)
 
 
+def grouped(number: int) -> str:
+    """A count for reading: 12,345 in English, 12 345 in Turkish.
+
+    In Turkish a comma would be read as a decimal separator, and a point would clash with the
+    statistics, which are written with a decimal point.
+    """
+    text = f"{number:,}"
+    return text.replace(",", "\u00a0") if _translator.language == "tr" else text
+
+
+def type_term(dtype: object) -> str:
+    """The everyday name of a Polars type, e.g. "whole number" for ``Int64``."""
+    name = str(dtype)
+    for starts, code in ((("Int", "UInt"), "int"), (("Float", "Decimal"), "float"),
+                         (("String",), "string"), (("Boolean",), "bool"),
+                         (("Datetime",), "datetime"), (("Date",), "date"),
+                         (("Categorical", "Enum"), "categorical")):
+        if name.startswith(starts):
+            return term(code)
+    return name
+
+
 def term(code: str) -> str:
     """The word for a technical code such as ``median`` or ``iqr`` (the code itself if unknown)."""
     text = _translator.gettext(f"term.{code}")

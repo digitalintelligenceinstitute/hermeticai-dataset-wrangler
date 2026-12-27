@@ -42,6 +42,7 @@ Available operations (use the exact "op" string and params shape):
                                    "as_date": bool}   # convert numeric timestamps/serial dates
 - replace_regex           params: {"column": str, "pattern": str, "replacement": str, "all": bool}
 - filter_rows             params: {"predicate": str}   # SQL WHERE clause, table is FROM tbl
+- sort_rows               params: {"by": [str], "descending": bool}
 - handle_outliers         params: {"column": str, "method": "iqr"|"zscore"|"isolation_forest",
                                    "action": "remove"|"null"|"clip"|"flag"}
 - remap_values            params: {"column": str, "mapping": {"variant": "canonical", ...}}
@@ -71,6 +72,15 @@ Available operations (use the exact "op" string and params shape):
                                    "feature_columns": [str]|null}
                                    # model-based missing-value imputation (predict target from
                                    # the other columns); backend hgb is always available
+- mark_missing            params: {"columns": [str]|null, "codes": [number|str, ...]}
+                                   # blank out "no answer" codes such as 99 or "yok"
+- code_answers            params: {"columns": [str], "codes": {"answer": number, ...},
+                                   "suffix": str}   # worded answers → numbers in this order;
+                                   # suffix "" replaces the column
+- reverse_code            params: {"columns": [str], "low": number, "high": number,
+                                   "suffix": str}   # reverse items of a low–high answer scale
+- scale_score             params: {"columns": [str], "into": str, "method": "mean"|"sum",
+                                   "min_valid": int|null}   # one score per person from the items
 - text_cluster            params: {"column": str, "min_cluster_size": int}
                                    # cluster open-ended free-text answers into themes; adds
                                    # <column>_cluster_id

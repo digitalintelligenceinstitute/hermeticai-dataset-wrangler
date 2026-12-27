@@ -8,9 +8,19 @@ string appears.
 from dataset_wrangler.core.i18n.translator import (
     available_languages,
     get_translator,
+    grouped,
     set_language,
     term,
     tr,
+    type_term,
 )
 
-__all__ = ["available_languages", "get_translator", "set_language", "term", "tr"]
+__all__ = [
+    "available_languages",
+    "get_translator",
+    "grouped",
+    "set_language",
+    "term",
+    "tr",
+    "type_term",
+]

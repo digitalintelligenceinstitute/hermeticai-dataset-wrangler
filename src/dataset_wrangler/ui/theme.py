@@ -196,6 +196,7 @@ def build_stylesheet(pal: Palette, font_px: int = 13) -> str:
     line_soft = _rgba(pal, 0.10)
     sel_bg = _rgba(pal, 0.30)
     arrow = (_ASSETS / "chevron_down.svg").as_posix()
+    arrow_up = (_ASSETS / "chevron_up.svg").as_posix()
     return f"""
 QWidget {{
     background-color: {pal.bg};
@@ -273,6 +274,21 @@ QLineEdit:focus, QPlainTextEdit:focus, QTextBrowser:focus,
 QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {pal.accent}; }}
 QComboBox::drop-down {{ border: none; width: 26px; }}
 QComboBox::down-arrow {{ image: url("{arrow}"); width: 12px; height: 12px; }}
+QSpinBox, QDoubleSpinBox {{ padding-right: 24px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{
+    subcontrol-origin: border; subcontrol-position: top right;
+    border: none; width: 22px; height: 15px; margin-top: 2px;
+}}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{
+    subcontrol-origin: border; subcontrol-position: bottom right;
+    border: none; width: 22px; height: 15px; margin-bottom: 2px;
+}}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+    image: url("{arrow_up}"); width: 10px; height: 10px;
+}}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+    image: url("{arrow}"); width: 10px; height: 10px;
+}}
 QComboBox QAbstractItemView {{
     background: {pal.card}; border: 1px solid {line_strong};
     selection-background-color: {_rgba(pal, 0.18)}; selection-color: {pal.accent_bright};

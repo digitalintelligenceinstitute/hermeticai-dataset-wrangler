@@ -13,6 +13,7 @@ import polars as pl
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 
 from dataset_wrangler.core.engine import Dataset
+from dataset_wrangler.core.i18n import grouped, tr
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
 
 # How many pages are kept; the least recently used one is dropped first.
@@ -125,6 +126,8 @@ class PolarsTableModel(QAbstractTableModel):
     def headerData(  # noqa: N802
         self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole
     ) -> object:
+        if role == Qt.ItemDataRole.ToolTipRole and orientation == Qt.Orientation.Horizontal:
+            return tr("column.menu_hint")
         if role != Qt.ItemDataRole.DisplayRole:
             return None
         if orientation == Qt.Orientation.Horizontal:
@@ -132,7 +135,7 @@ class PolarsTableModel(QAbstractTableModel):
                 name = self._columns[section]
                 return f"{name}\n{self._schema[name]}"
             return None
-        return f"{section + 1:,}"
+        return grouped(section + 1)
 
     def column_name(self, section: int) -> str:
         return self._columns[section]

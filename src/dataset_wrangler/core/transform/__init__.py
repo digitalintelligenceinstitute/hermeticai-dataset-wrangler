@@ -8,6 +8,7 @@ from dataset_wrangler.core.transform import (  # noqa: F401  (register commands)
     impute_commands,
     quality_commands,
     reshape_commands,
+    survey_commands,
 )
 from dataset_wrangler.core.transform.base import (
     Command,

@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QByteArray, Qt, QThreadPool
+from PySide6.QtCore import QByteArray, QPoint, Qt, QThreadPool
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -35,10 +35,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from dataset_wrangler.core.codegen import to_pandas_script, to_polars_script, to_yaml_pipeline
+from dataset_wrangler.core.codegen import (
+    from_yaml_pipeline,
+    to_pandas_script,
+    to_polars_script,
+    to_yaml_pipeline,
+)
 from dataset_wrangler.core.config import save_settings
 from dataset_wrangler.core.errors import explain
-from dataset_wrangler.core.i18n import set_language, tr
+from dataset_wrangler.core.i18n import grouped, set_language, tr
 from dataset_wrangler.core.io import (
     read_filter_string,
     supported_write_extensions,
@@ -49,12 +54,26 @@ from dataset_wrangler.core.io import (
 from dataset_wrangler.core.transform.base import Command
 from dataset_wrangler.core.transform.commands import FilterRows
 from dataset_wrangler.ui import theme
+from dataset_wrangler.ui.column_menu import build_column_menu
 from dataset_wrangler.ui.dialogs import (
+    ChangeDialog,
+    CodeAnswersDialog,
     CodebookDialog,
+    GroupByDialog,
     GuideDialog,
     ImportDialog,
+    MergeDialog,
+    MissingCodesDialog,
+    PivotDialog,
+    ReverseDialog,
+    ScaleDialog,
     SettingsDialog,
+    SortDialog,
+    SplitDialog,
+    StepDialog,
+    UnpivotDialog,
     ValidationDialog,
+    effects,
     needs_import_dialog,
 )
 from dataset_wrangler.ui.models import PolarsTableModel
@@ -156,6 +175,9 @@ class MainWindow(QMainWindow):
         self._table_view.setModel(self._table_model)
         self._table_view.setSortingEnabled(False)
         self._table_view.setAlternatingRowColors(True)
+        header = self._table_view.horizontalHeader()
+        header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        header.customContextMenuRequested.connect(self._show_column_menu)
         layout.addWidget(self._table_view)
 
         self._size_label = QLabel()
@@ -222,6 +244,9 @@ class MainWindow(QMainWindow):
             action = QAction(label, self)
             action.triggered.connect(handler)
             export_menu.addAction(action)
+        load_action = QAction(tr("menu.file.load_pipeline"), self)
+        load_action.triggered.connect(self._load_pipeline)
+        file_menu.addAction(load_action)
 
         file_menu.addSeparator()
         settings_action = QAction(tr("menu.settings"), self)
@@ -242,6 +267,24 @@ class MainWindow(QMainWindow):
         redo_action.triggered.connect(self._on_redo)
         edit_menu.addAction(undo_action)
         edit_menu.addAction(redo_action)
+
+        for title, entries in (
+            ("menu.transform", (
+                ("menu.transform.sort", SortDialog), ("menu.transform.split", SplitDialog),
+                ("menu.transform.merge", MergeDialog), ("menu.transform.group", GroupByDialog),
+                ("menu.transform.pivot", PivotDialog), ("menu.transform.unpivot", UnpivotDialog),
+            )),
+            ("menu.survey", (
+                ("menu.survey.missing", MissingCodesDialog),
+                ("menu.survey.code", CodeAnswersDialog),
+                ("menu.survey.reverse", ReverseDialog), ("menu.survey.scale", ScaleDialog),
+            )),
+        ):
+            menu = menubar.addMenu(tr(title))
+            for label, dialog in entries:
+                action = QAction(tr(label), self)
+                action.triggered.connect(lambda _=False, d=dialog: self._open_step_dialog(d))
+                menu.addAction(action)
 
         self._build_view_menu(menubar)
 
@@ -432,7 +475,7 @@ class MainWindow(QMainWindow):
         self._refresh_all()
         ov = loaded.profile.overview
         self.statusBar().showMessage(
-            tr("status.loaded", rows=f"{ov.n_rows:,}", cols=f"{ov.n_columns:,}")
+            tr("status.loaded", rows=grouped(ov.n_rows), cols=grouped(ov.n_columns))
         )
 
     def _remember_directory(self, path: str) -> None:
@@ -489,34 +532,122 @@ class MainWindow(QMainWindow):
             self._apply_command(FilterRows(predicate))
 
     def _apply_command(self, command: Command) -> None:
+        self._apply_steps([command])
+
+    def _apply_steps(self, commands: list[Command], *, review: bool = False) -> None:
+        """Apply steps chosen in the window; several are applied together or not at all.
+
+        ``review`` shows what will change whatever the settings say.
+        """
+
         def report(applied: bool, message: str) -> None:
-            if not applied:
+            if not applied and message:
                 self._show_error(message)
 
-        self._try_command(command, report)
+        self._try_steps(commands, report, review=review)
 
     def _apply_proposal(self, command: Command) -> None:
         """Apply a step the assistant proposed and tell the panel how it went."""
-        self._try_command(command, lambda applied, message: self._assistant_panel.report(
+        self._try_steps([command], lambda applied, message: self._assistant_panel.report(
             command, applied, message
         ))
 
-    def _try_command(self, command: Command, report: Callable[[bool, str], None]) -> None:
-        """Carry out ``command``; it joins the history only if it works on the whole dataset."""
+    def _try_steps(
+        self, commands: list[Command], report: Callable[[bool, str], None], *, review: bool = False
+    ) -> None:
+        """Carry out ``commands``; they join the history only if they work on the whole dataset.
 
-        def done(prepared: Prepared) -> None:
-            self.session.commit(prepared)
+        ``report`` gets (True, "") when they were applied, (False, reason) when they could not be,
+        and (False, "") when the user decided against them after seeing what would change.
+        """
+        if self.session.dataset is None:
+            report(False, tr("assistant.no_dataset"))
+            return
+
+        def done(steps: list[Prepared]) -> None:
+            if not self._confirm(steps, review):
+                report(False, "")
+                return
+            for step in steps:
+                self.session.commit(step)
             self._refresh_all()
+            what = steps[0].command.describe() if len(steps) == 1 else tr(
+                "change.applied_steps", n=len(steps)
+            )
+            effect = " · ".join(effects(steps[-1].change)) if len(steps) == 1 else ""
+            self.statusBar().showMessage(f"{what} — {effect}" if effect else what)
             report(True, "")
 
+        heavy = any(command.heavy for command in commands)
         started = self._run(
-            lambda: self.session.prepare(command),
+            lambda: self.session.prepare_all(commands),
             done,
-            message=tr("status.working_model" if command.heavy else "status.working"),
+            message=tr("status.working_model" if heavy else "status.working"),
             failed=lambda error: report(False, error),
         )
         if not started:
             report(False, tr("status.busy"))
+
+    def _confirm(self, steps: list[Prepared], review: bool) -> bool:
+        """Show what the steps change, unless the settings say not to."""
+        ui = self.session.settings.ui
+        loses_data = any(step.change.loses_data for step in steps)
+        if not review and (
+            ui.confirm_steps == "never" or (ui.confirm_steps == "loss" and not loses_data)
+        ):
+            return True
+        offer = not review and ui.confirm_steps == "always"
+        dialog = ChangeDialog(steps, offer_fewer=offer, parent=self)
+        accepted = dialog.exec() == ChangeDialog.DialogCode.Accepted
+        if accepted and dialog.ask_less:
+            ui.confirm_steps = "loss"
+            save_settings(self.session.settings)
+        return accepted
+
+    def _open_step_dialog(self, make: type[StepDialog]) -> None:
+        if self.session.dataset is None:
+            QMessageBox.information(self, tr("app.title"), tr("assistant.no_dataset"))
+            return
+        dialog = make(self.session.dataset, self)
+        if dialog.exec() == StepDialog.DialogCode.Accepted:
+            self._apply_steps(dialog.commands())
+
+    def _load_pipeline(self) -> None:
+        if self.session.dataset is None:
+            QMessageBox.information(self, tr("app.title"), tr("assistant.no_dataset"))
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("menu.file.load_pipeline"), self.session.settings.last_directory,
+            "YAML (*.yaml *.yml)",
+        )
+        if not path:
+            return
+        try:
+            commands = from_yaml_pipeline(Path(path).read_text(encoding="utf-8"))
+        except UnicodeDecodeError:
+            self._show_error(tr("error.not_a_pipeline"))
+            return
+        except (OSError, ValueError) as exc:
+            self._show_error(explain(exc))
+            return
+        self._apply_steps(commands, review=True)  # nobody has seen these steps yet
+
+    def _show_column_menu(self, position: QPoint) -> None:
+        header = self._table_view.horizontalHeader()
+        section = header.logicalIndexAt(position)
+        if section < 0 or self.session.dataset is None or self._busy:
+            return
+        menu = build_column_menu(
+            self.session, self._table_model.column_name(section), self._apply_command,
+            self._use_in_filter, self,
+        )
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.popup(header.mapToGlobal(position))
+
+    def _use_in_filter(self, name: str) -> None:
+        text = self._filter_input.text().strip()
+        self._filter_input.setText(f"{text} AND {name} " if text else f"{name} ")
+        self._filter_input.setFocus()
 
     def _on_undo(self) -> None:
         if not self._busy and self.session.can_undo():
@@ -562,7 +693,7 @@ class MainWindow(QMainWindow):
         for bar, position in zip(bars, positions):
             bar.setValue(position)
         self._size_label.setText(
-            tr("table.size", rows=f"{rows:,}", cols=f"{len(dataset.columns):,}")
+            tr("table.size", rows=grouped(rows), cols=grouped(len(dataset.columns)))
         )
 
     def _update_title(self) -> None:

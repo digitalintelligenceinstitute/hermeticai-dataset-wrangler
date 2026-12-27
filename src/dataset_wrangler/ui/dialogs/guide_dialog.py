@@ -54,7 +54,8 @@ research datasets. Nothing leaves your computer.</p>
 
 <h3 style="color:{heading}">1 · Load your data</h3>
 <p><b>File → Open dataset…</b> — CSV, TSV, Excel, Parquet, Feather, JSON/JSONL, SPSS (.sav),
-Stata (.dta). A full profile is generated automatically.</p>
+Stata (.dta). For text and Excel files a preview shows how the file will be read; change the
+separator, encoding or sheet there if it looks wrong. A full profile is generated automatically.</p>
 
 <h3 style="color:{heading}">2 · Read the profile</h3>
 <p>The <b>Profile</b> panel (right) shows rows, columns, duplicates, candidate keys, and per-column
@@ -66,25 +67,45 @@ types, missingness and quality flags (whitespace, malformed dates, constant/empt
 <li><b>Category variants</b> — fuzzy-merge <i>New York / new york / NEW YORK</i> to one value.</li>
 <li><b>Text cleaning</b> — trim, case, remove accents / punctuation / emoji / HTML / URLs / emails.</li>
 <li><b>Numeric → date</b> — detect & convert Unix timestamps and Excel serial dates.</li>
-<li><b>Encode / reshape</b> — label / one-hot encode, bin, normalise, standardise, rank.</li>
+<li><b>Encode</b> — label / one-hot encode, bin, normalise, standardise, rank.</li>
 <li><b>Smart imputation (AI)</b> — predict a column's missing values from the others.</li>
-<li><b>Free-text clustering</b> — group open-ended answers into themes (optional [text] extra).</li>
+<li><b>Free-text clustering</b> — group open-ended answers into themes.</li>
 </ul>
+<p><b>Right-click a column header</b> to rename or delete the column, change its type, fill blanks
+or sort. The <b>Transform</b> menu sorts, splits and merges columns, groups, pivots and unpivots.</p>
+<p>Before a step is applied, you see <b>what will change</b>: how many rows go, how many values change
+or become blank, with examples. Under <b>File → Settings</b> you can have this only for steps that
+lose data.</p>
 <p>The <b>filter bar</b> above the table runs SQL-style conditions, e.g. <i>age &gt; 35 AND
 country = 'USA'</i>.</p>
 
+<h3 style="color:{heading}">Questionnaires — Survey menu</h3>
+<ol>
+<li><b>Missing-value codes</b> — turn 99 or "no answer" into blanks. Do this first; such codes
+distort every mean.</li>
+<li><b>Answers to numbers</b> — "Strongly disagree … Strongly agree" → 1 … 5. Check the order.</li>
+<li><b>Scale: reliability and score</b> — tick the items of a scale to see Cronbach's alpha. A
+negative item–rest correlation often means that an item is worded the other way round: tick
+<i>Reverse</i>. Continuing adds the reversed items and each person's score. With <i>sum</i>, a person
+who skipped items gets the mean of their answers times the number of items.</li>
+<li><b>Reverse-code items</b> — the same reversal on its own.</li>
+</ol>
+
 <h3 style="color:{heading}">4 · Visualise</h3>
-<p>The <b>Visualization</b> panel (bottom) builds publication-ready APA charts — histogram, box,
+<p>The <b>Visualization</b> tab (next to the table) builds publication-ready APA charts — histogram, box,
 bar, scatter, missing-value map, correlation matrix — and exports to PNG / PDF / SVG / PGF with a
 ready-to-paste <b>LaTeX</b> snippet.</p>
 
 <h3 style="color:{heading}">5 · Document & validate</h3>
 <p><b>Documentation → Generate codebook</b> builds a data dictionary / APA codebook (export to
-Markdown, HTML, JSON). <b>Documentation → Validation</b> shows a data-quality score and checks.</p>
+Markdown, HTML, JSON). <b>Documentation → Validation</b> shows a data-quality score and checks; the
+rules can be saved and loaded again for the next data set.</p>
 
 <h3 style="color:{heading}">6 · Reproduce everything</h3>
 <p>Every step is undoable (<b>Edit</b> menu / History panel) and exportable as a runnable Polars or
-pandas script, or a YAML pipeline (<b>File → Export pipeline</b>).</p>
+pandas script, or as YAML (<b>File → Export steps</b>). When next year's data arrives, open it and
+choose <b>File → Apply saved steps…</b>: all steps of the YAML file run, or none if one does not
+fit.</p>
 
 <h3 style="color:{heading}">The AI assistant</h3>
 <p>The <b>AI Assistant</b> panel connects to a local LLM (e.g. LM Studio at
@@ -102,7 +123,9 @@ yapay zekâ destekli bir çalışma ortamı. Hiçbir veri bilgisayarınızdan ç
 
 <h3 style="color:{heading}">1 · Veriyi yükleyin</h3>
 <p><b>Dosya → Veri seti aç…</b> — CSV, TSV, Excel, Parquet, Feather, JSON/JSONL, SPSS (.sav),
-Stata (.dta). Yüklenince otomatik olarak tam bir profil çıkar.</p>
+Stata (.dta). Metin ve Excel dosyalarında önce dosyanın nasıl okunacağını gösteren bir önizleme
+açılır; yanlış görünüyorsa ayırıcıyı, karakter kodlamasını ya da sayfayı orada değiştirin. Yüklenince
+otomatik olarak tam bir profil çıkar.</p>
 
 <h3 style="color:{heading}">2 · Profili okuyun</h3>
 <p><b>Profil</b> paneli (sağda) satır/sütun sayısını, yinelenenleri, aday anahtarları ve sütun
@@ -114,25 +137,47 @@ bazında tip, eksiklik ve kalite bayraklarını (boşluk, bozuk tarih, sabit/bo�
 <li><b>Kategori varyantları</b> — <i>New York / new york / NEW YORK</i>'u tek değere birleştir.</li>
 <li><b>Metin temizleme</b> — kırp, harf durumu, aksan / noktalama / emoji / HTML / URL / e-posta kaldır.</li>
 <li><b>Sayısal → tarih</b> — Unix zaman damgası ve Excel serial tarihlerini tespit et ve dönüştür.</li>
-<li><b>Kodlama / reshape</b> — label / one-hot kodlama, kutulama, normalize, standardize, sıralama.</li>
+<li><b>Kodlama</b> — label / one-hot kodlama, kutulama, normalize, standardize, sıralama.</li>
 <li><b>Akıllı doldurma (AI)</b> — bir sütunun eksik değerlerini diğerlerinden tahmin et.</li>
-<li><b>Serbest metin kümeleme</b> — açık uçlu yanıtları temalara ayır (opsiyonel [text] eklentisi).</li>
+<li><b>Serbest metin kümeleme</b> — açık uçlu yanıtları temalara ayır.</li>
 </ul>
+<p><b>Sütun başlığına sağ tıklayarak</b> sütunu yeniden adlandırabilir, silebilir, tipini değiştirebilir,
+boşluklarını doldurabilir ya da ona göre sıralayabilirsiniz. <b>Dönüştür</b> menüsü satırları sıralar,
+sütunları böler ve birleştirir, gruplar, pivot ve unpivot yapar.</p>
+<p>Bir adım uygulanmadan önce <b>neyin değişeceğini</b> görürsünüz: kaç satır silinecek, kaç değer
+değişecek ya da boşalacak, örnekleriyle. <b>Dosya → Ayarlar</b> bölümünden bunun yalnızca veri kaybı
+olacaksa gösterilmesini seçebilirsiniz.</p>
 <p>Tablonun üstündeki <b>filtre çubuğu</b> SQL tarzı koşullar çalıştırır, ör. <i>age &gt; 35 AND
 country = 'USA'</i>.</p>
 
+<h3 style="color:{heading}">Anket verisi — Anket menüsü</h3>
+<ol>
+<li><b>Eksik değer kodları</b> — 99 ya da "cevap yok" gibi değerleri boş değere çevirir. Önce bunu yapın;
+bu kodlar bütün ortalamaları bozar.</li>
+<li><b>Yanıtları sayıya çevir</b> — "Kesinlikle katılmıyorum … Kesinlikle katılıyorum" → 1 … 5. Sırayı
+kontrol edin.</li>
+<li><b>Ölçek: güvenirlik ve puan</b> — bir ölçeğin maddelerini işaretleyince Cronbach alfayı görürsünüz.
+Eksi madde–toplam korelasyonu çoğu zaman maddenin ters ifade edildiğini gösterir: <i>Ters</i> kutusunu
+işaretleyin. Devam edince ters kodlanan maddeler ve her kişinin puanı tabloya eklenir. <i>Toplam</i>
+seçiliyse, madde atlamış kişinin puanı yanıtlarının ortalaması çarpı madde sayısıdır.</li>
+<li><b>Maddeleri ters kodla</b> — aynı ters çevirmeyi tek başına yapar.</li>
+</ol>
+
 <h3 style="color:{heading}">4 · Görselleştirin</h3>
-<p><b>Görselleştirme</b> paneli (altta) yayına hazır APA grafikleri üretir — histogram, kutu,
+<p><b>Görselleştirme</b> sekmesi (tablonun yanında) yayına hazır APA grafikleri üretir — histogram, kutu,
 çubuk, dağılım, eksik-değer haritası, korelasyon matrisi — ve PNG / PDF / SVG / PGF olarak, ayrıca
 yapıştırmaya hazır <b>LaTeX</b> koduyla dışa aktarır.</p>
 
 <h3 style="color:{heading}">5 · Belgele & doğrula</h3>
 <p><b>Dokümantasyon → Codebook oluştur</b> veri sözlüğü / APA codebook üretir (Markdown, HTML, JSON).
-<b>Dokümantasyon → Doğrulama</b> veri kalitesi skorunu ve kontrolleri gösterir.</p>
+<b>Dokümantasyon → Doğrulama</b> veri kalitesi skorunu ve kontrolleri gösterir; kuralları kaydedip bir
+sonraki veri setinde yeniden yükleyebilirsiniz.</p>
 
 <h3 style="color:{heading}">6 · Her şeyi tekrarlanabilir kılın</h3>
 <p>Her adım geri alınabilir (<b>Düzen</b> menüsü / Geçmiş paneli) ve çalıştırılabilir bir Polars ya
-da pandas betiği veya YAML pipeline olarak dışa aktarılabilir (<b>Dosya → Pipeline dışa aktar</b>).</p>
+da pandas betiği veya YAML olarak dışa aktarılabilir (<b>Dosya → Adımları dışa aktar</b>). Gelecek
+yılın verisi geldiğinde dosyayı açıp <b>Dosya → Kayıtlı adımları uygula…</b> deyin: YAML dosyasındaki
+adımların hepsi uygulanır, biri uymuyorsa hiçbiri uygulanmaz.</p>
 
 <h3 style="color:{heading}">Yapay zekâ asistanı</h3>
 <p><b>Yapay Zekâ Asistanı</b> paneli yerel bir LLM'e bağlanır (ör. LM Studio,

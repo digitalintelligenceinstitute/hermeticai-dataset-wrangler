@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import yaml
 from PySide6.QtCore import Qt, QThreadPool
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -29,6 +30,7 @@ from dataset_wrangler.core.i18n import tr
 from dataset_wrangler.core.quality import compute_quality_score
 from dataset_wrangler.core.validation import (
     ValidationReport,
+    expectations_from_yaml,
     expectations_to_yaml,
     suggest_expectations,
     validate,
@@ -86,7 +88,10 @@ class ValidationDialog(QDialog):
         export_btn.clicked.connect(self._export_schema)
         close_btn = QPushButton(tr("codebook.close"))
         close_btn.clicked.connect(self.accept)
+        load_btn = QPushButton(tr("validation.load_schema"))
+        load_btn.clicked.connect(self._load_schema)
         buttons.addWidget(run_btn)
+        buttons.addWidget(load_btn)
         buttons.addWidget(export_btn)
         buttons.addStretch(1)
         buttons.addWidget(close_btn)
@@ -166,7 +171,26 @@ class ValidationDialog(QDialog):
             self._table.setItem(row, 2, cell)
         self._refresh_score(pass_rate=report.success_rate)
 
-    # -- export ---------------------------------------------------------------------------
+    # -- load / export --------------------------------------------------------------------
+
+    def _load_schema(self) -> None:
+        """Replace the suggested rules with the ones from a schema file."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("validation.load_schema"), self._session.settings.last_directory,
+            "YAML (*.yaml *.yml)",
+        )
+        if not path:
+            return
+        try:
+            expectations = expectations_from_yaml(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
+            expectations = []
+        if not expectations:
+            QMessageBox.warning(self, tr("validation.title"), tr("error.not_a_schema"))
+            return
+        self._expectations = expectations
+        self._populate_expectations()
+        self._refresh_score()
 
     def _export_schema(self) -> None:
         expectations = self._checked_expectations()

@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from dataset_wrangler.core.i18n import term, tr
+from dataset_wrangler.core.i18n import grouped, term, tr
 from dataset_wrangler.core.impute import available_backends
 from dataset_wrangler.core.quality import (
     OutlierResult,
@@ -276,7 +276,7 @@ class QualityPanel(QWidget):
             self._cluster_list.addTopLevelItem(parent)
             for value, count in cluster.members:
                 uncertain = value in cluster.uncertain
-                text = f"{value!r} ({count:,})"
+                text = f"{value!r} ({grouped(count)})"
                 if uncertain:
                     text += f"  — {tr('quality.variant_check')}"
                 child = QTreeWidgetItem([text])

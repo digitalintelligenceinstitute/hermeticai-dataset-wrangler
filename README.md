@@ -41,7 +41,10 @@ own machine.
 
 | Area | What it does |
 |------|--------------|
-| **Load / save** | CSV, TSV, Parquet, Feather/Arrow, JSON, JSONL, Excel (.xlsx), SPSS (.sav), Stata (.dta); R (.rds) optional |
+| **Load / save** | CSV, TSV, Parquet, Feather/Arrow, JSON, JSONL, Excel (.xlsx), SPSS (.sav), Stata (.dta); R (.rds) optional. Separator, encoding and decimal comma of text files are detected and shown in a preview before loading; codes with leading zeros (`06100`) stay text |
+| **Preview before applying** | Every step first shows what it would do — *"312 values change, 14 become blank"*, with before/after examples. Under **File → Settings** you can limit this to steps that lose data |
+| **Column menu** | Right-click a column header: rename, delete, change type, fill blanks, sort, use in the filter |
+| **Survey tools** | Missing-value codes (`99`, *"no answer"*) → blank, with suspicious codes pointed out; worded answers → numbers in the right order (Turkish and English scales); reverse-coding; **Cronbach's alpha** with item–rest correlations and "alpha without this item"; scale scores with a minimum number of answers |
 | **Automatic profiling** | Rows, columns, memory, duplicate rows, candidate primary keys/identifiers; per-column type, missingness, cardinality, min/max/mean/median/std/quantiles, examples, most-common values |
 | **Quality flags** | Constant / near-constant / empty columns, malformed numbers, malformed dates, leading/trailing & invisible whitespace, unexpected Unicode, category variants (e.g. `New York` / `new york` / `NEW YORK`) |
 | **Outlier detection** | IQR, Z-score, and Isolation Forest; act via remove / null / clip (winsorise) / flag |
@@ -50,13 +53,13 @@ own machine.
 | **Cleaning commands** | Drop/rename columns, drop duplicates, drop/fill missing (median/mean/mode/constant/ffill/bfill/interpolate), type casts, date parsing, regex replace |
 | **Text cleaning** | Trim, case, Unicode NFC, whitespace squeeze, accent removal, punctuation/emoji/HTML/URL/email removal — combined in one step |
 | **Date fixing** | Detects and converts numeric date encodings: Unix timestamps (s/ms/µs) and Excel serial dates → proper date/datetime |
-| **Reshape & encode** | Split/merge columns, pivot/unpivot, group-by aggregation, binning (equal-width/quantile/custom), one-hot & label encoding, min–max normalize, z-score standardize, ranking — via the Quality panel and the assistant |
+| **Reshape & encode** | Split/merge columns, pivot/unpivot, group-by aggregation, binning (equal-width/quantile/custom), sorting — with a form each in the **Transform** menu; one-hot & label encoding, min–max normalize, z-score standardize, ranking in the Quality panel. All available to the assistant |
 | **AI imputation** | Model-based missing-value filling — predicts a column from the others (regression/classification, auto-detected). Built-in gradient-boosting backend needs no setup; the **TabFM** foundation model (Google Research) ships too, for zero-shot in-context imputation. Both run locally; laziness preserved (only the needed columns, a training sample, and the missing rows are collected) |
 | **Free-text clustering** | Groups open-ended survey answers into themes (embed → UMAP → HDBSCAN), adds `<column>_cluster_id`, and optionally asks the local LLM for a short label per theme. Ships by default; runs locally |
 | **Filtering** | SQL-style predicate bar powered by DuckDB / Polars SQL |
 | **Validation & quality score** | A 0–100 data-quality score (completeness · uniqueness · consistency · validity) with a letter grade; a local, Polars-native expectations engine (not-null, unique, in-range, in-set, regex, type, max-missing) with auto-suggested rules and YAML schema export/import |
 | **Codebook / data dictionary** | Auto-generated from the profile + SPSS/Stata variable & value labels; optional AI enrichment (plain-language meaning + measurement level); export to Markdown, HTML, JSON, or APA-style codebook |
-| **Reproducibility** | Undo/redo history, export to Polars script, pandas script, or YAML pipeline |
+| **Reproducibility** | Undo/redo history, export to Polars script, pandas script, or YAML pipeline; **File → Apply saved steps…** runs a YAML pipeline on new data, all steps or none |
 | **AI assistant** | Natural-language requests → previewed, approvable command proposals; local LM Studio / Ollama / vLLM endpoint |
 
 See [the roadmap](#development-roadmap) for what comes next (outlier detection, visualization,
@@ -116,7 +119,8 @@ dataset-wrangler/
 │   │   ├── engine/                # Dataset (lazy) + DuckSession
 │   │   ├── io/                    # base · registry · tabular · excel · statistical
 │   │   ├── profiling/             # models · profiler
-│   │   ├── transform/             # base (Command) · commands · quality/reshape/impute_commands
+│   │   ├── transform/             # base (Command) · commands · quality/reshape/survey/impute_commands · change
+│   │   ├── survey.py              # reliability, missing-value codes, order of worded answers
 │   │   ├── quality/               # outliers (IQR/Z/IsolationForest) · clustering (RapidFuzz)
 │   │   ├── history/               # undo/redo + pipeline replay
 │   │   ├── codegen/               # script + YAML generators
@@ -133,10 +137,11 @@ dataset-wrangler/
 │   │   ├── session.py             # the core↔UI bridge (state owner)
 │   │   ├── models/                # PolarsTableModel (paged)
 │   │   ├── workers.py             # QThreadPool helpers
-│   │   ├── dialogs/               # codebook dialog
+│   │   ├── column_menu.py         # right-click menu of a column header
+│   │   ├── dialogs/               # import · settings · change preview · transform and survey forms · …
 │   │   └── panels/                # profile · history · quality · visualization · assistant
 │   └── locales/                   # en.json · tr.json
-├── tests/                         # pytest (core only, no Qt needed)
+├── tests/                         # pytest (core without Qt; UI off-screen)
 └── packaging/                     # PyInstaller spec + Windows build notes
 ```
 
@@ -165,7 +170,7 @@ dataset-wrangler/
 
 ```
 ┌ Dataset Wrangler ─────────────────────────────────────────────────────────────┐
-│ File   Edit   View   Help                                                      │
+│ File  Edit  Transform  Survey  View  Documentation  Help                       │
 ├────────────────────────────────────────────────────┬───────────────────────────┤
 │ [ SQL filter: age > 35 AND gender = 'F'   ] [Filter]│  ▸ Profile                │
 │ ┌───────┬──────┬────────┬────────┬─────────┐        │  rows 12,540 · cols 24    │
@@ -264,7 +269,8 @@ sections out and tells the user what to install).
   the profiler must catch (malformed numbers/dates, whitespace, invisible characters, constant &
   empty columns, category variants), so regressions surface immediately.
 - **Round-trip tests** verify every native format survives write→read.
-- **Generated code is compiled** in tests (`compile(...)`) to guarantee exported scripts are valid.
+- **Generated code is executed**: the Polars and the pandas version of each command run on the same
+  data in `tests/test_codegen_equivalence.py`, and the results are compared with the app's own.
 - **UI smoke tests** run under Qt's `offscreen` platform (`QT_QPA_PLATFORM=offscreen`) so the
   window, table model, and command flow can be exercised in CI without a screen.
 - **LLM parsing is tested without a server** — the propose→approve JSON contract is unit-tested
@@ -502,6 +508,8 @@ classDiagram
         <<abstract>>
         +type_name : ClassVar~str~
         +heavy : ClassVar~bool~
+        +rebuilds : ClassVar~bool~
+        +reorders : ClassVar~bool~
         +apply(Dataset) Dataset
         +describe() str
         +to_polars(var) str
@@ -574,7 +582,7 @@ classDiagram
     Command <|-- TextClusterCommand
     Command <|-- GroupByAggregate
     Command <|-- FilterRows
-    note for Command "26 concrete commands: commands · quality_commands · reshape_commands · impute_commands"
+    note for Command "31 concrete commands: commands · quality_commands · reshape_commands · survey_commands · impute_commands"
 ```
 
 ### The `Command` contract — one abstraction, five features
@@ -628,15 +636,15 @@ sequenceDiagram
     P->>U: ProposalCard — what · why · risks · expected
     Note over P,U: ⛔ nothing has touched the data yet
     U->>P: click Apply
-    P->>S: command_approved(Command)
-    alt command.heavy (model/embedding)
-        S->>W: apply off-thread (busy cursor)
-    else lightweight (lazy op)
-        S->>H: apply(command) inline
-    end
-    H->>D: command.apply(current) → new Dataset
-    H->>H: truncate redo future, push entry, cursor++
-    S-->>P: reprofile + refresh panels
+    P->>W: command_approved(Command)
+    W->>S: prepare(command)
+    S->>D: command.apply(current) → new Dataset
+    S-->>W: Prepared(result, profile, ChangeSummary)
+    Note over W,H: a failure ends here — the history is untouched
+    W-->>U: "312 values change, 14 become blank"
+    U->>S: Apply → commit(prepared)
+    S->>H: record(command, result, profile), drop redo, cursor++
+    S-->>P: refresh panels
 ```
 
 ## 5 · Staying lazy on multi-GB data
@@ -668,8 +676,8 @@ Related techniques worth noting:
 - **Sampled profiling.** Exact aggregates (nulls, uniques, min/max/mean/median/quantiles) for *all*
   columns are gathered in a **single** `select` + `collect`; only examples, most-common values and
   the string-quality heuristics run on a bounded head sample.
-- **Paged table view.** `PolarsTableModel` holds one materialised page (default 500 rows); memory is
-  flat regardless of file size.
+- **Paged table view.** `PolarsTableModel` shows every row but loads them in pages of 500 on a worker
+  thread and keeps only the most recently viewed ones; memory is flat regardless of file size.
 - **DuckDB for SQL.** The filter bar and NL→SQL run against Arrow, read-only, with a statement
   guard rejecting anything but a single `SELECT`.
 
@@ -681,9 +689,11 @@ Qt's rule — *touch widgets only on the GUI thread* — is enforced by construc
 - `CallableWorker(fn)` runs any callable on the global `QThreadPool`; `run_worker()` keeps a strong
   reference until completion (otherwise the signals object can be collected mid-flight and Qt raises
   *"Signal source has been deleted"*).
-- `Command.heavy` marks steps that fit models or compute embeddings. `MainWindow._apply_command`
-  dispatches those to the pool behind a `_busy` guard (a wait cursor, and concurrent apply/undo/redo
-  are ignored); lazy commands stay inline because they cost microseconds.
+- **Two phases.** `Session.prepare()` computes a step — result, profile and `ChangeSummary` — on the
+  pool behind a `_busy` guard; `Session.commit()` records it on the GUI thread once the user agrees.
+  Opening a file works the same way (`load()` → `adopt()`). A step that fails or is declined
+  therefore leaves no trace, and `prepare_all()` gives saved pipelines all-or-nothing behaviour.
+- `Command.heavy` marks steps that fit models or compute embeddings.
 - `closeEvent` drains the pool so in-flight profiling can't emit into deleted widgets.
 
 ## 7 · Patterns & techniques

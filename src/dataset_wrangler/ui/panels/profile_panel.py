@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from dataset_wrangler.core.i18n import term, tr
+from dataset_wrangler.core.i18n import grouped, term, tr
 from dataset_wrangler.core.profiling.models import ColumnProfile, DatasetProfile
 
 
@@ -69,10 +69,10 @@ class ProfilePanel(QWidget):
     def _render_overview(self, profile: DatasetProfile) -> None:
         ov = profile.overview
         parts = [
-            f"<b>{tr('profile.rows')}:</b> {ov.n_rows:,}",
+            f"<b>{tr('profile.rows')}:</b> {grouped(ov.n_rows)}",
             f"<b>{tr('profile.columns')}:</b> {ov.n_columns}",
             f"<b>{tr('profile.memory')}:</b> {_human_bytes(ov.memory_bytes)}",
-            f"<b>{tr('profile.duplicates')}:</b> {ov.duplicate_rows:,}",
+            f"<b>{tr('profile.duplicates')}:</b> {grouped(ov.duplicate_rows)}",
         ]
         if ov.candidate_primary_keys:
             parts.append(
@@ -93,7 +93,7 @@ class ProfilePanel(QWidget):
             self._set(row, 2, term("is_constant" if kind == "constant" else kind))
             self._set(row, 3, f"{col.missing_pct:.1f}", numeric=True,
                       warn=col.missing_pct > 20)
-            self._set(row, 4, f"{col.unique:,}", numeric=True)
+            self._set(row, 4, grouped(col.unique), numeric=True)
             self._set(row, 5, "" if col.mean is None else f"{col.mean:.3g}", numeric=True)
             self._set(row, 6, "" if col.median is None else f"{col.median:.3g}", numeric=True)
             self._set(row, 7, ", ".join(self._flags(col)))

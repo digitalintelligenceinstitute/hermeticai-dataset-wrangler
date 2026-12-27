@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from dataset_wrangler.core.i18n import tr
+from dataset_wrangler.core.i18n import grouped, tr
 from dataset_wrangler.core.profiling.models import ColumnProfile, DatasetProfile
 
 # Relative weights of the four dimensions in the overall score.
@@ -128,7 +128,7 @@ def _build_notes(profile: DatasetProfile, limit: int = 6) -> list[str]:
     ov = profile.overview
 
     if ov.duplicate_rows:
-        notes.append(tr("score.duplicates", n=f"{ov.duplicate_rows:,}"))
+        notes.append(tr("score.duplicates", n=grouped(ov.duplicate_rows)))
 
     # Columns with the most missing data.
     missing = sorted(

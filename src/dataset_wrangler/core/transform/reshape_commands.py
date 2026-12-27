@@ -156,6 +156,7 @@ class Pivot(Command):
     """Wide reshape: spread the values of ``on`` into columns (Polars pivot; eager)."""
 
     type_name: ClassVar[str] = "pivot"
+    rebuilds: ClassVar[bool] = True
 
     def __init__(self, index: list[str], on: str, values: str,
                  aggregate: str = "first") -> None:
@@ -202,6 +203,7 @@ class Unpivot(Command):
     """Long reshape (melt): keep ``index`` columns, stack ``on`` columns into name/value pairs."""
 
     type_name: ClassVar[str] = "unpivot"
+    rebuilds: ClassVar[bool] = True
 
     def __init__(self, index: list[str], on: list[str] | None = None,
                  variable_name: str = "variable", value_name: str = "value") -> None:
@@ -258,6 +260,7 @@ class GroupByAggregate(Command):
     """
 
     type_name: ClassVar[str] = "group_by_aggregate"
+    rebuilds: ClassVar[bool] = True
 
     def __init__(self, by: list[str], aggregations: list[dict[str, str]]) -> None:
         self.by = list(by)

@@ -60,6 +60,12 @@ class Command(ABC):
     #: The UI runs these off the main thread so the window stays responsive on large data.
     heavy: ClassVar[bool] = False
 
+    #: True for commands that build a new table (pivot, group by): its rows are not the old rows.
+    rebuilds: ClassVar[bool] = False
+
+    #: True for commands that keep every row but put them in another order.
+    reorders: ClassVar[bool] = False
+
     # -- core behaviour -------------------------------------------------------------------
 
     @abstractmethod

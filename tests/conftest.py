@@ -37,6 +37,8 @@ class Dialogs:
     answer: object = None
     #: Returned by the file dialogs as (path, chosen filter).
     file: tuple[str, str] = ("", "")
+    #: Typed into input boxes; None cancels them.
+    text: str | None = None
 
 
 @pytest.fixture(autouse=True)
@@ -44,7 +46,7 @@ def dialogs(monkeypatch: pytest.MonkeyPatch) -> Dialogs:
     """Record modal dialogs instead of opening them; an open one would block the test run."""
     record = Dialogs()
     try:
-        from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
+        from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
     except ImportError:  # the core tests do not need Qt
         return record
     record.answer = QMessageBox.StandardButton.Discard
@@ -62,6 +64,9 @@ def dialogs(monkeypatch: pytest.MonkeyPatch) -> Dialogs:
     # Other dialogs (import, settings, …) are accepted as they come up.
     monkeypatch.setattr(QDialog, "exec", lambda _dialog: QDialog.DialogCode.Accepted)
     monkeypatch.setattr(QMessageBox, "exec", execute)
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(
+        lambda *a, **k: (record.text or "", record.text is not None)
+    ))
     for name in ("getOpenFileName", "getSaveFileName"):
         monkeypatch.setattr(QFileDialog, name, staticmethod(lambda *a, **k: record.file))
     return record

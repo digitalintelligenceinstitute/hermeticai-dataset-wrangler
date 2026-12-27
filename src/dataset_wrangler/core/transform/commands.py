@@ -707,6 +707,46 @@ class ReplaceRegex(Command):
 
 
 @register_command
+class SortRows(Command):
+    """Sort the rows by one or more columns. Blanks go last; ties keep their order."""
+
+    type_name: ClassVar[str] = "sort_rows"
+    reorders: ClassVar[bool] = True
+
+    def __init__(self, by: list[str], descending: bool = False) -> None:
+        self.by = list(by)
+        self.descending = descending
+
+    def apply(self, dataset: Dataset) -> Dataset:
+        return dataset.with_frame(dataset.frame.sort(
+            self.by, descending=self.descending, nulls_last=True, maintain_order=True
+        ))
+
+    def describe(self) -> str:
+        order = term("desc" if self.descending else "asc")
+        return tr("step.sort_rows", columns=_cols_repr(self.by), order=order)
+
+    def to_polars(self, frame_var: str = "df") -> str:
+        return (
+            f"{frame_var} = {frame_var}.sort({self.by!r}, descending={self.descending}, "
+            f"nulls_last=True, maintain_order=True)"
+        )
+
+    def to_pandas(self, frame_var: str = "df") -> str:
+        return (
+            f"{frame_var} = {frame_var}.sort_values({self.by!r}, ascending={not self.descending}, "
+            f"kind='stable', na_position='last')"
+        )
+
+    def params(self) -> dict[str, Any]:
+        return {"by": self.by, "descending": self.descending}
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any]) -> "SortRows":
+        return cls(params["by"], params.get("descending", False))
+
+
+@register_command
 class FilterRows(Command):
     """Keep rows matching a SQL-style predicate (evaluated lazily via Polars' SQL engine).
 

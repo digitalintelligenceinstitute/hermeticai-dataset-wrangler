@@ -14,7 +14,7 @@ from pathlib import Path
 import polars as pl
 
 from dataset_wrangler.core.engine.dataset import Dataset
-from dataset_wrangler.core.i18n import tr
+from dataset_wrangler.core.i18n import grouped, tr
 from dataset_wrangler.core.io.base import DatasetReader, DatasetWriter, IOError_
 from dataset_wrangler.core.io.registry import register_reader, register_writer
 
@@ -66,5 +66,5 @@ class ExcelWriter(DatasetWriter):
         sheet = options.get("sheet_name", "Sheet1")
         frame = dataset.collect()
         if frame.height > _MAX_ROWS or frame.width > _MAX_COLUMNS:
-            raise IOError_(tr("error.excel_size", rows=f"{frame.height:,}", cols=f"{frame.width:,}"))
+            raise IOError_(tr("error.excel_size", rows=grouped(frame.height), cols=grouped(frame.width)))
         frame.write_excel(path, worksheet=str(sheet))

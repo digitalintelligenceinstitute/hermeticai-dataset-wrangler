@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import dataset_wrangler
-from dataset_wrangler.core.i18n import set_language, term, tr
+from dataset_wrangler.core.i18n import grouped, set_language, term, tr, type_term
 from dataset_wrangler.core.transform.commands import DropDuplicateRows, FillMissing
 
 ROOT = Path(dataset_wrangler.__file__).parent
@@ -20,14 +20,40 @@ LOCALES = {
 
 
 def test_every_key_used_in_the_code_exists() -> None:
+    """Also finds keys that reach ``tr`` through a variable, e.g. from a table of menu entries."""
+    areas = {key.split(".")[0] for key in LOCALES["en"]}
     used = {
         key
         for path in ROOT.rglob("*.py")
-        for key in re.findall(r"""\btr\(\s*["']([\w.\-#]+)["']""", path.read_text("utf-8"))
+        for key in re.findall(r"""["']([a-z_]+(?:\.[\w\-#]+)+)["']""", path.read_text("utf-8"))
+        if key.split(".")[0] in areas and not key.endswith(".yaml")
     }
-    assert len(used) > 150
-    used = {key for key in used if not key.endswith(".")}  # built from parts, e.g. "a." + kind
+    assert len(used) > 300
     assert sorted(used - set(LOCALES["en"])) == []
+
+
+@pytest.mark.parametrize("lang", ["en", "tr"])
+def test_the_guide_names_menus_as_they_are(lang) -> None:
+    pytest.importorskip("PySide6")
+    from dataset_wrangler.ui.dialogs import guide_dialog
+
+    text = guide_dialog._GUIDE_TR if lang == "tr" else guide_dialog._GUIDE_EN
+    menus = [v.rstrip("…") for k, v in LOCALES[lang].items() if k.startswith("menu.")]
+    # List entries such as "Numeric → date" name a tool, not a menu.
+    paths = [re.sub(r"\s+", " ", path) for path in re.findall(r"(?<!<li>)<b>([^<]+→[^<]+)</b>", text)]
+    assert len(paths) >= 6
+    for path in paths:
+        menu, entry = path.rstrip("…").split(" → ")
+        assert menu in menus, path
+        assert any(m.startswith(entry) for m in menus), path
+
+
+def test_every_verdict_on_alpha_has_a_text() -> None:
+    pytest.importorskip("PySide6")
+    from dataset_wrangler.ui.dialogs.survey_dialogs import _verdict
+
+    keys = {_verdict(alpha / 100) for alpha in range(-50, 101)}
+    assert len(keys) == 6 and keys <= set(LOCALES["en"])
 
 
 def test_languages_have_the_same_keys_and_placeholders() -> None:
@@ -56,6 +82,14 @@ def test_steps_are_described_in_the_chosen_language(command, english, turkish) -
     assert command.describe() == english
     set_language("tr")
     assert command.describe() == turkish
+
+
+def test_counts_and_types_are_written_for_the_reader() -> None:
+    assert grouped(1234567) == "1,234,567"
+    assert type_term("Int64") == "int" and type_term("List(Int64)") == "List(Int64)"
+    set_language("tr")
+    assert grouped(1500) == "1\u00a0500" and grouped(999) == "999"  # "1,500" would read as 1.5
+    assert type_term("Datetime(time_unit='us', time_zone=None)") == "tarih/saat"
 
 
 def test_unknown_codes_are_shown_as_they_are() -> None:

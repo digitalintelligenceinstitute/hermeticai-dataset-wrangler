@@ -1,16 +1,45 @@
 """Modal dialogs."""
 
+from dataset_wrangler.ui.dialogs.change_dialog import ChangeDialog, effects
 from dataset_wrangler.ui.dialogs.codebook_dialog import CodebookDialog
 from dataset_wrangler.ui.dialogs.guide_dialog import GuideDialog
 from dataset_wrangler.ui.dialogs.import_dialog import ImportDialog, needs_import_dialog
 from dataset_wrangler.ui.dialogs.settings_dialog import SettingsDialog
+from dataset_wrangler.ui.dialogs.step_dialog import StepDialog
+from dataset_wrangler.ui.dialogs.survey_dialogs import (
+    CodeAnswersDialog,
+    MissingCodesDialog,
+    ReverseDialog,
+    ScaleDialog,
+)
+from dataset_wrangler.ui.dialogs.transform_dialogs import (
+    GroupByDialog,
+    MergeDialog,
+    PivotDialog,
+    SortDialog,
+    SplitDialog,
+    UnpivotDialog,
+)
 from dataset_wrangler.ui.dialogs.validation_dialog import ValidationDialog
 
 __all__ = [
+    "ChangeDialog",
+    "CodeAnswersDialog",
     "CodebookDialog",
+    "GroupByDialog",
     "GuideDialog",
     "ImportDialog",
+    "MergeDialog",
+    "MissingCodesDialog",
+    "PivotDialog",
+    "ReverseDialog",
+    "ScaleDialog",
     "SettingsDialog",
+    "SortDialog",
+    "SplitDialog",
+    "StepDialog",
+    "UnpivotDialog",
     "ValidationDialog",
+    "effects",
     "needs_import_dialog",
 ]

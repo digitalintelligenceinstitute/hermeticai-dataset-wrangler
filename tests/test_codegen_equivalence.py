@@ -30,6 +30,7 @@ from dataset_wrangler.core.transform.commands import (
     ParseDates,
     RenameColumns,
     ReplaceRegex,
+    SortRows,
 )
 from dataset_wrangler.core.transform.impute_commands import AIImpute
 from dataset_wrangler.core.transform.quality_commands import HandleOutliers, RemapValues
@@ -45,6 +46,12 @@ from dataset_wrangler.core.transform.reshape_commands import (
     SplitColumn,
     Standardize,
     Unpivot,
+)
+from dataset_wrangler.core.transform.survey_commands import (
+    CodeAnswers,
+    MarkMissing,
+    ReverseCode,
+    ScaleScore,
 )
 
 AGE = "Türkiye'de yaş"
@@ -129,6 +136,17 @@ COMMANDS = [
     Standardize(AGE, into="z"),
     Standardize("sabit", into="z"),
     *[Rank(AGE, m, d) for m in ("average", "min", "max", "dense", "ordinal") for d in (True, False)],
+    SortRows([AGE]),
+    SortRows(["grup", "id"], descending=True),
+    MarkMissing([AGE, "sabit"], [990, 5]),
+    MarkMissing(None, [25, "yok", "abc", "8", 2000.0]),
+    MarkMissing(["grup"], ["a"]),
+    CodeAnswers(["evet"], {"Evet": 1, "evet": 1, "EVET": 1, "hayır": 0, "Hayır": 0, "HAYIR": 0}),
+    CodeAnswers(["grup"], {"a": 1.5, "b": 2}, suffix="'kod"),
+    ReverseCode([AGE, "gelir"], 1, 5000),
+    ReverseCode(["sabit"], 1, 5, suffix=""),
+    ScaleScore([AGE, "gelir", "sabit"], "puan'ı"),
+    ScaleScore([AGE, "gelir", "sabit"], "puan", "sum", 2),
     AIImpute(AGE, feature_columns=["gelir", "grup", "excel"]),
     AIImpute("grup", feature_columns=["gelir", "id"]),
 ]
