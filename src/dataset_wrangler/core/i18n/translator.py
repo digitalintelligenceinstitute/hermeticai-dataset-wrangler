@@ -77,3 +77,9 @@ def set_language(lang: str) -> None:
 def tr(key: str, /, **params: object) -> str:
     """Shorthand: translate ``key`` using the active language."""
     return _translator.gettext(key, **params)
+
+
+def term(code: str) -> str:
+    """The word for a technical code such as ``median`` or ``iqr`` (the code itself if unknown)."""
+    text = _translator.gettext(f"term.{code}")
+    return code if text == f"term.{code}" else text

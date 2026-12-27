@@ -23,19 +23,38 @@ from dataset_wrangler.core.io.registry import register_reader, register_writer
 _MAX_ROWS, _MAX_COLUMNS = 1_048_576 - 1, 16_384
 
 
+def sheet_names(path: Path) -> list[str]:
+    """The worksheets of a workbook, in order."""
+    import fastexcel
+
+    return list(fastexcel.read_excel(str(path)).sheet_names)
+
+
 @register_reader
 class ExcelReader(DatasetReader):
+    """Options: ``sheet_name`` (default: the first), ``skip_rows`` above the header, ``has_header``."""
+
     extensions = (".xlsx", ".xls", ".xlsm")
     label = "Microsoft Excel"
 
     def read(self, path: Path, **options: object) -> Dataset:
-        sheet = options.get("sheet_name")
+        sheet = str(options.get("sheet_name") or sheet_names(path)[0])
+        skip = int(options.get("skip_rows", 0))  # type: ignore[call-overload]
+        has_header = bool(options.get("has_header", True))
         frame = pl.read_excel(
             path,
-            sheet_name=sheet if isinstance(sheet, str) else None,
+            sheet_name=sheet,
             engine="calamine",
+            has_header=has_header,
+            read_options={"header_row": skip} if has_header else {"skip_rows": skip},
+            infer_schema_length=None,  # a cell of text further down must not stop the import
         )
-        return Dataset.from_frame(frame, name=path.stem, source_path=path)
+        return Dataset.from_frame(
+            frame,
+            name=path.stem,
+            source_path=path,
+            read_options={"sheet_name": sheet, "skip_rows": skip, "has_header": has_header},
+        )
 
 
 @register_writer

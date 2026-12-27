@@ -17,6 +17,7 @@ import polars as pl
 
 from dataset_wrangler.core import parsing
 from dataset_wrangler.core.engine.dataset import Dataset
+from dataset_wrangler.core.i18n import term, tr
 from dataset_wrangler.core.quality.text_clustering import DEFAULT_MODEL, cluster_texts
 from dataset_wrangler.core.transform.base import Command, register_command
 
@@ -70,7 +71,7 @@ class DropColumns(Command):
         return dataset.with_frame(dataset.frame.drop(self.columns))
 
     def describe(self) -> str:
-        return f"Drop column(s): {_cols_repr(self.columns)}"
+        return tr("step.drop_columns", columns=_cols_repr(self.columns))
 
     def to_polars(self, frame_var: str = "df") -> str:
         return f"{frame_var} = {frame_var}.drop({self.columns!r})"
@@ -99,7 +100,7 @@ class RenameColumns(Command):
 
     def describe(self) -> str:
         pairs = ", ".join(f"{k} → {v}" for k, v in self.mapping.items())
-        return f"Rename column(s): {pairs}"
+        return tr("step.rename_columns", pairs=pairs)
 
     def to_polars(self, frame_var: str = "df") -> str:
         return f"{frame_var} = {frame_var}.rename({self.mapping!r})"
@@ -129,8 +130,8 @@ class DropDuplicateRows(Command):
         )
 
     def describe(self) -> str:
-        scope = f" on {_cols_repr(self.subset)}" if self.subset else ""
-        return f"Drop duplicate rows{scope} (keep={self.keep})"
+        scope = tr("step.scope_on", columns=_cols_repr(self.subset)) if self.subset else ""
+        return tr("step.drop_duplicates", scope=scope, keep=term(self.keep))
 
     def to_polars(self, frame_var: str = "df") -> str:
         return (
@@ -177,8 +178,8 @@ class DropMissing(Command):
         return dataset.with_frame(dataset.frame.drop_nulls(subset=self.columns))
 
     def describe(self) -> str:
-        scope = f" (columns: {_cols_repr(self.columns)})" if self.columns else ""
-        return f"Drop {self.axis} with missing values{scope}"
+        scope = tr("step.scope_columns", columns=_cols_repr(self.columns)) if self.columns else ""
+        return tr(f"step.drop_missing_{self.axis}", scope=scope)
 
     def to_polars(self, frame_var: str = "df") -> str:
         if self.axis == "columns":
@@ -248,7 +249,7 @@ class FillMissing(Command):
 
     def describe(self) -> str:
         extra = f" ({self.value!r})" if self.strategy == "constant" else ""
-        return f"Fill missing in '{self.column}' using {self.strategy}{extra}"
+        return tr("step.fill_missing", column=self.column, how=term(self.strategy) + extra)
 
     def to_polars(self, frame_var: str = "df") -> str:
         mapping = {
@@ -295,7 +296,7 @@ def _constant_for(value: Any, dtype: pl.DataType, column: str) -> Any:
     Filling a numeric column with text would otherwise turn every number in it into text.
     """
     if value is None:
-        raise ValueError(f"A value is needed to fill the gaps in {column!r}.")
+        raise ValueError(tr("error.fill_value", column=column))
     if _is_text(dtype):
         return str(value)
     if dtype.is_numeric() and isinstance(value, str):
@@ -303,10 +304,7 @@ def _constant_for(value: Any, dtype: pl.DataType, column: str) -> Any:
         expr = parsing.int_expr if dtype.is_integer() else parsing.float_expr
         value = text.select(expr("v", parsing.guess_decimal(text["v"]))).item()
         if value is None:
-            raise ValueError(
-                f"{column!r} holds numbers, so it can only be filled with a number. "
-                f"Convert the column to text first to fill it with words."
-            )
+            raise ValueError(tr("error.fill_number", column=column))
     return value
 
 
@@ -363,7 +361,7 @@ class CastType(Command):
         return dataset.with_frame(dataset.frame.with_columns(expr))
 
     def describe(self) -> str:
-        return f"Convert '{self.column}' to {self.to}"
+        return tr("step.cast_type", column=self.column, to=term(self.to))
 
     def to_polars(self, frame_var: str = "df") -> str:
         dtype = self._dtype()
@@ -444,9 +442,9 @@ class ParseDates(Command):
         return dataset.with_frame(dataset.frame.with_columns(expr.alias(self.column)))
 
     def describe(self) -> str:
-        kind = "date" if self.as_date else "datetime"
-        fmt = f" using '{self.fmt}'" if self.fmt else " (inferred format)"
-        return f"Parse '{self.column}' as {kind}{fmt}"
+        kind = term("date" if self.as_date else "datetime")
+        fmt = f" using '{self.fmt}'" if self.fmt else tr("step.inferred_format")
+        return tr("step.parse_dates", column=self.column, kind=kind, fmt=fmt)
 
     def to_polars(self, frame_var: str = "df") -> str:
         if not self.fmt:
@@ -571,7 +569,9 @@ class CleanText(Command):
         return dataset.with_frame(dataset.frame.with_columns(self._expr().alias(self.column)))
 
     def describe(self) -> str:
-        return f"Clean text in '{self.column}': {', '.join(self.operations)}"
+        return tr(
+            "step.clean_text", column=self.column, ops=", ".join(map(term, self.operations))
+        )
 
     def to_polars(self, frame_var: str = "df") -> str:
         chain = f"pl.col({self.column!r}).cast(pl.String)"
@@ -664,7 +664,8 @@ class ReplaceRegex(Command):
         return dataset.with_frame(dataset.frame.with_columns(expr.alias(self.column)))
 
     def describe(self) -> str:
-        return f"Regex replace in '{self.column}': /{self.pattern}/ → '{self.replacement}'"
+        return tr("step.replace_regex", column=self.column, pattern=self.pattern,
+                  replacement=self.replacement)
 
     def to_polars(self, frame_var: str = "df") -> str:
         method = "replace_all" if self.all else "replace"
@@ -724,7 +725,7 @@ class FilterRows(Command):
         return dataset.with_frame(result)
 
     def describe(self) -> str:
-        return f"Keep rows where: {self.predicate}"
+        return tr("step.filter_rows", predicate=self.predicate)
 
     def _query(self) -> str:
         return f"SELECT * FROM tbl WHERE {self.predicate}"
@@ -793,8 +794,8 @@ class NumericToDatetime(Command):
         return dataset.with_frame(dataset.frame.with_columns(self._expr()))
 
     def describe(self) -> str:
-        kind = "date" if self.as_date else "datetime"
-        return f"Convert '{self.column}' from {self.source} to {kind}"
+        kind = term("date" if self.as_date else "datetime")
+        return tr("step.numeric_to_datetime", column=self.column, source=self.source, kind=kind)
 
     def to_polars(self, frame_var: str = "df") -> str:
         c = self.column
@@ -892,7 +893,7 @@ class TextClusterCommand(Command):
 
     def describe(self) -> str:
         n = self._n_themes if self._n_themes is not None else "?"
-        return f"Clustered free-text responses in column {self.column} into {n} themes"
+        return tr("step.text_cluster", column=self.column, n=n)
 
     def _cluster_code(self, texts: str) -> str:
         """Code computing ``_ids`` the way :func:`cluster_texts` does (empty answers stay -1)."""

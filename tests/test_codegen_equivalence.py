@@ -177,7 +177,8 @@ def test_pivot_matches_apart_from_column_order() -> None:
         assert _table(_run(command.to_pandas("df"), df.to_pandas())) == expected
 
 
-def test_whole_script_runs_from_a_file(tmp_path, frame: pl.DataFrame) -> None:
+def test_whole_script_runs_from_a_file(tmp_path, monkeypatch, frame: pl.DataFrame) -> None:
+    monkeypatch.chdir(tmp_path)
     source = tmp_path / "input.csv"
     # A quoted empty string is the one thing the two CSV readers disagree on, so leave it out.
     frame = frame.rename({CITY: "şehir"}).with_columns(pl.col(pl.String).replace("", "NA"))
@@ -193,10 +194,8 @@ def test_whole_script_runs_from_a_file(tmp_path, frame: pl.DataFrame) -> None:
     for command in commands:
         dataset = command.apply(dataset)
     for flavour, build in (("polars", to_polars_script), ("pandas", to_pandas_script)):
-        out = tmp_path / f"{flavour}.parquet"
-        code = build(commands).replace('"input.csv"', repr(str(source)))
-        exec(compile(code.replace('"cleaned.parquet"', repr(str(out))), flavour, "exec"), {})  # noqa: S102
-        assert _table(pl.read_parquet(out)) == _table(dataset.collect())
+        exec(compile(build(commands), flavour, "exec"), {})  # noqa: S102
+        assert _table(pl.read_parquet("cleaned.parquet")) == _table(dataset.collect())
 
 
 def test_newline_in_a_column_name_stays_inside_the_comment() -> None:

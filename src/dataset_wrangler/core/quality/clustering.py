@@ -176,7 +176,10 @@ def cluster_values(
             assigned.add(other)
             group += by_key[other]
 
-        members = sorted(((m, counts[m]) for m in group), key=lambda mc: (-mc[1], mc[0]))
+        # Equally frequent spellings: prefer one with a capital ("İzmir" over "izmir").
+        members = sorted(
+            ((m, counts[m]) for m in group), key=lambda mc: (-mc[1], mc[0].islower(), mc[0])
+        )
         canonical = _dominant_spelling(members)
         cluster = ValueCluster(
             canonical=canonical,

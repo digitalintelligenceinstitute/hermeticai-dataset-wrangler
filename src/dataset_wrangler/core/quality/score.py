@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from dataset_wrangler.core.i18n import tr
 from dataset_wrangler.core.profiling.models import ColumnProfile, DatasetProfile
 
 # Relative weights of the four dimensions in the overall score.
@@ -127,7 +128,7 @@ def _build_notes(profile: DatasetProfile, limit: int = 6) -> list[str]:
     ov = profile.overview
 
     if ov.duplicate_rows:
-        notes.append(f"{ov.duplicate_rows:,} duplicate row(s)")
+        notes.append(tr("score.duplicates", n=f"{ov.duplicate_rows:,}"))
 
     # Columns with the most missing data.
     missing = sorted(
@@ -135,13 +136,13 @@ def _build_notes(profile: DatasetProfile, limit: int = 6) -> list[str]:
         key=lambda c: c.missing_pct, reverse=True,
     )
     for col in missing[:3]:
-        notes.append(f"'{col.name}' is {col.missing_pct:.1f}% missing")
+        notes.append(tr("score.missing", column=col.name, pct=f"{col.missing_pct:.1f}"))
 
     for col in profile.columns:
         if _has_validity_issue(col):
-            notes.append(f"'{col.name}' has malformed values")
+            notes.append(tr("score.malformed", column=col.name))
         elif _has_consistency_issue(col):
-            notes.append(f"'{col.name}' has whitespace/encoding issues")
+            notes.append(tr("score.whitespace", column=col.name))
         if len(notes) >= limit:
             break
 

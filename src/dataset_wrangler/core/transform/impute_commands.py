@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 from dataset_wrangler.core.engine.dataset import Dataset
+from dataset_wrangler.core.i18n import tr
 from dataset_wrangler.core.impute.imputer import impute_column
 from dataset_wrangler.core.transform.base import Command, register_command
 
@@ -55,7 +56,7 @@ class AIImpute(Command):
         return dataset.with_frame(new_frame)
 
     def describe(self) -> str:
-        return f"AI-impute missing values in '{self.column}' ({self.backend})"
+        return tr("step.ai_impute", column=self.column, backend=self.backend)
 
     # -- codegen: a standalone scikit-learn / TabFM equivalent of core.impute --------------
 

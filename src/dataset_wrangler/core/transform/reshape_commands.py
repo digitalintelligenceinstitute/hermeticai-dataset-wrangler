@@ -13,6 +13,7 @@ from typing import Any, ClassVar
 import polars as pl
 
 from dataset_wrangler.core.engine.dataset import Dataset
+from dataset_wrangler.core.i18n import term, tr
 from dataset_wrangler.core.transform.base import Command, register_command
 
 # Group-by aggregation functions -> whether they map to an Expr method of the same name.
@@ -24,9 +25,7 @@ _MAX_LABELLED_CODES = 1000
 def _require_numeric(dataset: Dataset, column: str) -> None:
     dtype = dataset.dtype_of(column)
     if not dtype.is_numeric():
-        raise ValueError(
-            f"{column!r} holds {dtype}, not numbers. Convert the column to a number first."
-        )
+        raise ValueError(tr("error.not_numeric", column=column, dtype=dtype))
 
 
 # --------------------------------------------------------------------------------------------
@@ -56,7 +55,8 @@ class SplitColumn(Command):
         return dataset.with_frame(frame)
 
     def describe(self) -> str:
-        return f"Split '{self.column}' by {self.delimiter!r} → {', '.join(self.into)}"
+        return tr("step.split_column", column=self.column, delimiter=repr(self.delimiter),
+                  into=", ".join(self.into))
 
     def to_polars(self, frame_var: str = "df") -> str:
         gets = ", ".join(
@@ -113,7 +113,7 @@ class MergeColumns(Command):
         return dataset.with_frame(frame)
 
     def describe(self) -> str:
-        return f"Merge {', '.join(self.columns)} → '{self.into}'"
+        return tr("step.merge_columns", columns=", ".join(self.columns), into=self.into)
 
     def to_polars(self, frame_var: str = "df") -> str:
         cols = ", ".join(f"pl.col({c!r}).cast(pl.String)" for c in self.columns)
@@ -171,7 +171,7 @@ class Pivot(Command):
         return dataset.with_frame(wide)
 
     def describe(self) -> str:
-        return f"Pivot on '{self.on}' (values '{self.values}', agg {self.aggregate})"
+        return tr("step.pivot", on=self.on, values=self.values, aggregate=term(self.aggregate))
 
     def to_polars(self, frame_var: str = "df") -> str:
         return (
@@ -219,7 +219,7 @@ class Unpivot(Command):
         )
 
     def describe(self) -> str:
-        return f"Unpivot to long form (id: {', '.join(self.index)})"
+        return tr("step.unpivot", index=", ".join(self.index))
 
     def to_polars(self, frame_var: str = "df") -> str:
         return (
@@ -279,8 +279,8 @@ class GroupByAggregate(Command):
         )
 
     def describe(self) -> str:
-        aggs = ", ".join(f"{a['func']}({a['column']})" for a in self.aggregations)
-        return f"Group by {', '.join(self.by)} → {aggs}"
+        aggs = ", ".join(f"{term(a['func'])}({a['column']})" for a in self.aggregations)
+        return tr("step.group_by", by=", ".join(self.by), aggregations=aggs)
 
     @staticmethod
     def _alias(agg: dict[str, str]) -> str:
@@ -351,7 +351,7 @@ class Bin(Command):
             pl.col(self.column).min().alias("lo"), pl.col(self.column).max().alias("hi")
         ).collect().row(0)
         if lo is None or lo == hi:
-            raise ValueError(f"{self.column!r} needs at least two different values to be binned.")
+            raise ValueError(tr("error.bin_constant", column=self.column))
         step = (hi - lo) / self.bins
         return [lo + step * i for i in range(1, self.bins)]
 
@@ -369,7 +369,8 @@ class Bin(Command):
         )
 
     def describe(self) -> str:
-        return f"Bin '{self.column}' ({self.method}, {self.bins} bins) → '{self.into}'"
+        return tr("step.bin", column=self.column, method=term(self.method), bins=self.bins,
+                  into=self.into)
 
     def to_polars(self, frame_var: str = "df") -> str:
         c = self.column
@@ -436,7 +437,8 @@ class OneHotEncode(Command):
         return dataset.with_frame(frame)
 
     def describe(self) -> str:
-        return f"One-hot encode '{self.column}'" + (" (drop first)" if self.drop_first else "")
+        first = tr("step.drop_first") if self.drop_first else ""
+        return tr("step.one_hot", column=self.column) + first
 
     def to_polars(self, frame_var: str = "df") -> str:
         return (
@@ -498,7 +500,7 @@ class LabelEncode(Command):
         )
 
     def describe(self) -> str:
-        return f"Label-encode '{self.column}' → '{self.into}'"
+        return tr("step.label_encode", column=self.column, into=self.into)
 
     def to_polars(self, frame_var: str = "df") -> str:
         return (
@@ -555,7 +557,7 @@ class Normalize(Command):
 
     def describe(self) -> str:
         lo, hi = self.feature_range
-        return f"Normalize '{self.column}' to [{lo:g}, {hi:g}] → '{self.into}'"
+        return tr("step.normalize", column=self.column, lo=f"{lo:g}", hi=f"{hi:g}", into=self.into)
 
     def to_polars(self, frame_var: str = "df") -> str:
         lo, hi = self.feature_range
@@ -609,7 +611,7 @@ class Standardize(Command):
         return dataset.with_frame(dataset.frame.with_columns(self._expr()))
 
     def describe(self) -> str:
-        return f"Standardize '{self.column}' (z-score) → '{self.into}'"
+        return tr("step.standardize", column=self.column, into=self.into)
 
     def to_polars(self, frame_var: str = "df") -> str:
         c = self.column
@@ -658,8 +660,9 @@ class Rank(Command):
         return dataset.with_frame(dataset.frame.with_columns(expr.alias(self.into)))
 
     def describe(self) -> str:
-        order = "desc" if self.descending else "asc"
-        return f"Rank '{self.column}' ({self.method}, {order}) → '{self.into}'"
+        order = term("desc" if self.descending else "asc")
+        return tr("step.rank", column=self.column, method=term(self.method), order=order,
+                  into=self.into)
 
     def to_polars(self, frame_var: str = "df") -> str:
         return (

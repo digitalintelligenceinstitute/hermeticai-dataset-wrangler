@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Without real fonts every letter is a wide box, which makes sizes meaningless.
+if os.name == "nt":
+    os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ["WINDIR"], "Fonts"))
 
 import polars as pl
 import pytest
@@ -41,7 +44,7 @@ def dialogs(monkeypatch: pytest.MonkeyPatch) -> Dialogs:
     """Record modal dialogs instead of opening them; an open one would block the test run."""
     record = Dialogs()
     try:
-        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
     except ImportError:  # the core tests do not need Qt
         return record
     record.answer = QMessageBox.StandardButton.Discard
@@ -56,6 +59,8 @@ def dialogs(monkeypatch: pytest.MonkeyPatch) -> Dialogs:
 
     for name in ("critical", "warning", "information", "question"):
         monkeypatch.setattr(QMessageBox, name, staticmethod(static))
+    # Other dialogs (import, settings, …) are accepted as they come up.
+    monkeypatch.setattr(QDialog, "exec", lambda _dialog: QDialog.DialogCode.Accepted)
     monkeypatch.setattr(QMessageBox, "exec", execute)
     for name in ("getOpenFileName", "getSaveFileName"):
         monkeypatch.setattr(QFileDialog, name, staticmethod(lambda *a, **k: record.file))

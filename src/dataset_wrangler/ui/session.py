@@ -190,6 +190,11 @@ class Session:
 
     # -- llm ------------------------------------------------------------------------------
 
+    def reload_assistant(self) -> None:
+        """Pick up changed AI or language settings."""
+        self._llm_client = LLMClient(self.settings.llm)
+        self.assistant = Assistant(self._llm_client, language=self.settings.ui.language)
+
     @property
     def llm(self) -> LLMClient:
         return self._llm_client

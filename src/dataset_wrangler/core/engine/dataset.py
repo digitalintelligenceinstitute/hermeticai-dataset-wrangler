@@ -28,6 +28,8 @@ class Dataset:
         source_path: Where the data was loaded from, if any.
         variable_labels: Column-name -> human label, imported from SPSS/Stata when available.
         value_labels: Column-name -> {code: label}, imported from SPSS/Stata when available.
+        read_options: How the source file was read, so that exported scripts can read it the same
+            way.
     """
 
     frame: pl.LazyFrame
@@ -35,6 +37,7 @@ class Dataset:
     source_path: Path | None = None
     variable_labels: dict[str, str] = field(default_factory=dict)
     value_labels: dict[str, dict[object, str]] = field(default_factory=dict)
+    read_options: dict[str, object] = field(default_factory=dict)
 
     # -- construction ---------------------------------------------------------------------
 
@@ -47,6 +50,7 @@ class Dataset:
         source_path: Path | None = None,
         variable_labels: dict[str, str] | None = None,
         value_labels: dict[str, dict[object, str]] | None = None,
+        read_options: dict[str, object] | None = None,
     ) -> Dataset:
         """Build a Dataset from either an eager or lazy Polars frame."""
         lazy = frame.lazy() if isinstance(frame, pl.DataFrame) else frame
@@ -56,6 +60,7 @@ class Dataset:
             source_path=source_path,
             variable_labels=dict(variable_labels or {}),
             value_labels=dict(value_labels or {}),
+            read_options=dict(read_options or {}),
         )
 
     # -- schema introspection (cheap; does not scan data) ---------------------------------

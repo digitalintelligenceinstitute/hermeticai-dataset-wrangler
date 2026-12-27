@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 import polars as pl
 
 from dataset_wrangler.core.engine.dataset import Dataset
+from dataset_wrangler.core.i18n import tr
 
 # Methods that reduce to symmetric numeric bounds (and are therefore fully lazy).
 BOUNDED_METHODS = ("iqr", "zscore")
@@ -45,12 +46,11 @@ class OutlierResult:
 
     def summary(self) -> str:
         pct = f"{self.fraction * 100:.2f}%"
+        text = tr("outliers.summary", method=self.method.upper(), column=self.column,
+                  n=self.n_outliers, pct=pct)
         if self.lower is not None and self.upper is not None:
-            return (
-                f"{self.method.upper()} on '{self.column}': {self.n_outliers} outliers ({pct}), "
-                f"bounds [{self.lower:.4g}, {self.upper:.4g}]"
-            )
-        return f"{self.method.upper()} on '{self.column}': {self.n_outliers} outliers ({pct})"
+            text += tr("outliers.bounds", lo=f"{self.lower:.4g}", hi=f"{self.upper:.4g}")
+        return text
 
 
 def _bounds_exprs(column: str, method: str, k: float, z_threshold: float) -> tuple[pl.Expr, pl.Expr]:
@@ -218,9 +218,9 @@ def _isolation_forest_detect(
 
 def _require_numeric(dataset: Dataset, column: str) -> None:
     if column not in dataset.columns:
-        raise ValueError(f"Column {column!r} not found.")
+        raise ValueError(tr("error.column_missing", column=column))
     if not dataset.dtype_of(column).is_numeric():
-        raise ValueError(f"Outlier detection needs a numeric column; {column!r} is not.")
+        raise ValueError(tr("error.not_numeric", column=column, dtype=dataset.dtype_of(column)))
 
 
 def _as_float(value: object) -> float | None:

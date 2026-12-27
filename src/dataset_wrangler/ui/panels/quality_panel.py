@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import polars as pl
-from PySide6.QtCore import QThreadPool, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QThreadPool, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from dataset_wrangler.core.i18n import tr
+from dataset_wrangler.core.i18n import term, tr
 from dataset_wrangler.core.impute import available_backends
 from dataset_wrangler.core.quality import (
     OutlierResult,
@@ -58,7 +58,7 @@ from dataset_wrangler.core.transform.reshape_commands import (
     Standardize,
 )
 from dataset_wrangler.ui.session import Session
-from dataset_wrangler.ui.widgets import CollapsibleSection
+from dataset_wrangler.ui.widgets import CollapsibleSection, code_combo, keep_narrow, repopulate
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
 
 # Text-cleaning operations offered as checkboxes (order preserved on apply).
@@ -68,6 +68,20 @@ _TEXT_OPS = [
     "remove_urls", "remove_emails",
 ]
 _DATE_SOURCES = ["unix_s", "unix_ms", "unix_us", "excel_serial"]
+
+
+class _ToolScroll(QScrollArea):
+    """Scrolls vertically only: always asks for enough width to show every tool completely."""
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        # Worked out on demand, because the theme and font size change how wide the tools are.
+        content = self.widget().minimumSizeHint().width() if self.widget() is not None else 0
+        return QSize(content + self.verticalScrollBar().sizeHint().width() + 4, 120)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt override
+        if watched is self.widget() and event.type() == QEvent.Type.LayoutRequest:
+            self.updateGeometry()  # a tool was folded, or its texts became wider
+        return super().eventFilter(watched, event)
 
 
 class QualityPanel(QWidget):
@@ -102,7 +116,7 @@ class QualityPanel(QWidget):
             content_layout.addWidget(section)
         content_layout.addStretch(1)
 
-        scroll = QScrollArea()
+        scroll = _ToolScroll()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
@@ -119,9 +133,8 @@ class QualityPanel(QWidget):
         v = box.content_layout
 
         row = QHBoxLayout()
-        self._out_column = QComboBox()
-        self._out_method = QComboBox()
-        self._out_method.addItems(["iqr", "zscore", "isolation_forest"])
+        self._out_column = keep_narrow(QComboBox())
+        self._out_method = keep_narrow(code_combo(["iqr", "zscore", "isolation_forest"]))
         row.addWidget(QLabel(tr("profile.column")))
         row.addWidget(self._out_column, 1)
         row.addWidget(self._out_method)
@@ -134,8 +147,7 @@ class QualityPanel(QWidget):
         actions = QHBoxLayout()
         detect_btn = QPushButton(tr("quality.detect"))
         detect_btn.clicked.connect(self._detect_outliers)
-        self._out_action = QComboBox()
-        self._out_action.addItems(["flag", "remove", "null", "clip"])
+        self._out_action = code_combo(["flag", "remove", "null", "clip"])
         apply_btn = QPushButton(tr("assistant.apply"))
         apply_btn.clicked.connect(self._apply_outliers)
         actions.addWidget(detect_btn)
@@ -147,7 +159,7 @@ class QualityPanel(QWidget):
 
     def _detect_outliers(self) -> None:
         column = self._out_column.currentText()
-        method = self._out_method.currentText()
+        method = self._out_method.currentData()
         dataset = self._session.dataset
         if not column or dataset is None:
             return
@@ -171,9 +183,10 @@ class QualityPanel(QWidget):
     def _show_outlier_result(self, result: OutlierResult) -> None:
         text = result.summary()
         if result.sample_values:
-            text += "<br><i>e.g.</i> " + ", ".join(str(v) for v in result.sample_values[:8])
+            examples = ", ".join(str(v) for v in result.sample_values[:8])
+            text += f"<br><i>{tr('outliers.examples')}</i> {examples}"
         if result.sampled:
-            text += "<br><small>(fit on a sample of the column)</small>"
+            text += f"<br><small>{tr('outliers.sampled')}</small>"
         self._out_result.setText(text)
 
     def _apply_outliers(self) -> None:
@@ -181,7 +194,7 @@ class QualityPanel(QWidget):
         if not column:
             return
         command = HandleOutliers(
-            column, self._out_method.currentText(), self._out_action.currentText()
+            column, self._out_method.currentData(), self._out_action.currentData()
         )
         self.command_approved.emit(command)
 
@@ -192,15 +205,18 @@ class QualityPanel(QWidget):
         v = box.content_layout
 
         row = QHBoxLayout()
-        self._cluster_column = QComboBox()
+        self._cluster_column = keep_narrow(QComboBox())
         self._cluster_threshold = QDoubleSpinBox()
         self._cluster_threshold.setRange(50.0, 100.0)
         self._cluster_threshold.setValue(90.0)
         self._cluster_threshold.setSuffix(" %")
         row.addWidget(QLabel(tr("profile.column")))
         row.addWidget(self._cluster_column, 1)
+        v.addLayout(row)
+        row = QHBoxLayout()
         row.addWidget(QLabel(tr("quality.similarity")))
         row.addWidget(self._cluster_threshold)
+        row.addStretch(1)
         v.addLayout(row)
 
         self._cluster_list = QTreeWidget()
@@ -301,7 +317,7 @@ class QualityPanel(QWidget):
     def _build_text_box(self) -> CollapsibleSection:
         box = CollapsibleSection(tr("quality.text"), expanded=False)
         v = box.content_layout
-        self._text_column = QComboBox()
+        self._text_column = keep_narrow(QComboBox())
         v.addWidget(self._text_column)
 
         # Checkboxes laid out in two columns to stay compact.
@@ -309,7 +325,7 @@ class QualityPanel(QWidget):
         col_a, col_b = QVBoxLayout(), QVBoxLayout()
         self._text_ops: dict[str, QCheckBox] = {}
         for i, op in enumerate(_TEXT_OPS):
-            cb = QCheckBox(op)
+            cb = QCheckBox(term(op))
             self._text_ops[op] = cb
             (col_a if i % 2 == 0 else col_b).addWidget(cb)
         grid.addLayout(col_a)
@@ -342,15 +358,17 @@ class QualityPanel(QWidget):
         v = box.content_layout
 
         row = QHBoxLayout()
-        self._dt_column = QComboBox()
+        self._dt_column = keep_narrow(QComboBox())
         self._dt_column.currentIndexChanged.connect(self._suggest_datetime_source)
-        self._dt_source = QComboBox()
-        self._dt_source.addItems(_DATE_SOURCES)
+        self._dt_source = code_combo(_DATE_SOURCES)
         self._dt_as_date = QCheckBox(tr("quality.as_date"))
         row.addWidget(QLabel(tr("profile.column")))
         row.addWidget(self._dt_column, 1)
+        v.addLayout(row)
+        row = QHBoxLayout()
         row.addWidget(self._dt_source)
         row.addWidget(self._dt_as_date)
+        row.addStretch(1)
         v.addLayout(row)
 
         self._dt_hint = QLabel("")
@@ -372,8 +390,8 @@ class QualityPanel(QWidget):
             return
         guess = guess_temporal_encoding(self._session.dataset, column)
         if guess:
-            self._dt_source.setCurrentText(guess)
-            self._dt_hint.setText(tr("quality.dt_suggest", source=guess))
+            self._dt_source.setCurrentIndex(self._dt_source.findData(guess))
+            self._dt_hint.setText(tr("quality.dt_suggest", source=term(guess)))
         else:
             self._dt_hint.setText("")
 
@@ -381,7 +399,7 @@ class QualityPanel(QWidget):
         column = self._dt_column.currentText()
         if column:
             self.command_approved.emit(
-                NumericToDatetime(column, self._dt_source.currentText(),
+                NumericToDatetime(column, self._dt_source.currentData(),
                                   as_date=self._dt_as_date.isChecked())
             )
 
@@ -391,7 +409,7 @@ class QualityPanel(QWidget):
         box = CollapsibleSection(tr("quality.encode"), expanded=False)
         v = box.content_layout
         row = QHBoxLayout()
-        self._enc_column = QComboBox()
+        self._enc_column = keep_narrow(QComboBox())
         self._enc_op = QComboBox()
         # (label, factory taking the column name -> Command)
         self._enc_ops: dict[str, Any] = {
@@ -406,7 +424,9 @@ class QualityPanel(QWidget):
         self._enc_op.addItems(list(self._enc_ops))
         row.addWidget(QLabel(tr("profile.column")))
         row.addWidget(self._enc_column, 1)
-        row.addWidget(self._enc_op)
+        v.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(keep_narrow(self._enc_op), 1)
         apply_btn = QPushButton(tr("assistant.apply"))
         apply_btn.clicked.connect(self._apply_encode)
         row.addWidget(apply_btn)
@@ -428,7 +448,7 @@ class QualityPanel(QWidget):
         box = CollapsibleSection(tr("quality.impute"), expanded=False)
         v = box.content_layout
         row = QHBoxLayout()
-        self._imp_column = QComboBox()
+        self._imp_column = keep_narrow(QComboBox())
         self._imp_backend = QComboBox()
         # name stored as itemData; unavailable backends are shown but disabled.
         for b in available_backends():
@@ -439,7 +459,9 @@ class QualityPanel(QWidget):
                 self._imp_backend.model().item(idx).setEnabled(False)
         row.addWidget(QLabel(tr("quality.imp_target")))
         row.addWidget(self._imp_column, 1)
-        row.addWidget(self._imp_backend)
+        v.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(keep_narrow(self._imp_backend), 1)
         apply_btn = QPushButton(tr("assistant.apply"))
         apply_btn.clicked.connect(self._apply_impute)
         row.addWidget(apply_btn)
@@ -461,16 +483,22 @@ class QualityPanel(QWidget):
         box = CollapsibleSection(tr("quality.textcluster"), expanded=False)
         v = box.content_layout
         row = QHBoxLayout()
-        self._tc_column = QComboBox()
+        self._tc_column = keep_narrow(QComboBox())
         self._tc_min = QSpinBox()
         self._tc_min.setRange(2, 200)
         self._tc_min.setValue(10)
         self._tc_label = QCheckBox(tr("quality.tc_label"))
         row.addWidget(QLabel(tr("profile.column")))
         row.addWidget(self._tc_column, 1)
+        v.addLayout(row)
+        row = QHBoxLayout()
         row.addWidget(QLabel(tr("quality.tc_min")))
         row.addWidget(self._tc_min)
         row.addWidget(self._tc_label)
+        row.addStretch(1)
+        v.addLayout(row)
+        row = QHBoxLayout()
+        row.addStretch(1)
         self._tc_run = QPushButton(tr("quality.tc_run"))
         self._tc_run.clicked.connect(self._run_textcluster)
         row.addWidget(self._tc_run)
@@ -553,13 +581,3 @@ class QualityPanel(QWidget):
             self._tc_run.setEnabled(False)
             self._tc_hint.setText(tr("quality.tc_unavailable"))
 
-
-def repopulate(combo: QComboBox, names: list[str]) -> None:
-    """Replace the entries of ``combo`` without losing the selection or emitting signals."""
-    current = combo.currentText()
-    combo.blockSignals(True)
-    combo.clear()
-    combo.addItems(names)
-    if current in names:
-        combo.setCurrentIndex(names.index(current))
-    combo.blockSignals(False)

@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from dataset_wrangler.core.i18n import term, tr
+
 
 class ExpectationKind(str, Enum):
     NOT_NULL = "not_null"
@@ -29,21 +31,22 @@ class Expectation:
         k = self.kind
         c = self.column
         if k is ExpectationKind.NOT_NULL:
-            return f"'{c}' has no missing values"
+            return tr("rule.not_null", column=c)
         if k is ExpectationKind.UNIQUE:
-            return f"'{c}' values are unique"
+            return tr("rule.unique", column=c)
         if k is ExpectationKind.MAX_MISSING:
-            return f"'{c}' missing ≤ {self.params.get('threshold', 0)}%"
+            return tr("rule.max_missing", column=c, limit=self.params.get("threshold", 0))
         if k is ExpectationKind.IN_RANGE:
-            return f"'{c}' within [{self.params.get('min')}, {self.params.get('max')}]"
+            return tr("rule.in_range", column=c, lo=self.params.get("min"),
+                      hi=self.params.get("max"))
         if k is ExpectationKind.IN_SET:
             vals = self.params.get("values", [])
             shown = ", ".join(map(str, vals[:5])) + (" …" if len(vals) > 5 else "")
-            return f"'{c}' in {{{shown}}}"
+            return tr("rule.in_set", column=c, values=shown)
         if k is ExpectationKind.MATCHES_REGEX:
-            return f"'{c}' matches /{self.params.get('pattern', '')}/"
+            return tr("rule.regex", column=c, pattern=self.params.get("pattern", ""))
         if k is ExpectationKind.OF_TYPE:
-            return f"'{c}' is of type {self.params.get('dtype')}"
+            return tr("rule.of_type", column=c, dtype=term(str(self.params.get("dtype"))))
         return f"'{c}' {k.value}"
 
     def to_dict(self) -> dict[str, Any]:

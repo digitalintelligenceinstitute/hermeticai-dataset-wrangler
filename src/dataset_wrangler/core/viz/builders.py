@@ -18,6 +18,7 @@ from typing import Any
 import polars as pl
 
 from dataset_wrangler.core.engine.dataset import Dataset
+from dataset_wrangler.core.i18n import tr
 from dataset_wrangler.core.viz.theme import theme_apa
 
 # Cap on rows pulled for point/distribution charts (keeps them fast on multi-GB data).
@@ -46,15 +47,15 @@ def _pn() -> Any:
 def _require_numeric(dataset: Dataset, *columns: str) -> None:
     for column in columns:
         if column not in dataset.columns:
-            raise ChartError(f"Column {column!r} not found.")
+            raise ChartError(tr("error.column_missing", column=column))
         if not dataset.dtype_of(column).is_numeric():
-            raise ChartError(f"Column {column!r} must be numeric for this chart.")
+            raise ChartError(tr("error.not_numeric", column=column, dtype=dataset.dtype_of(column)))
 
 
 def _require_exists(dataset: Dataset, *columns: str) -> None:
     for column in columns:
         if column not in dataset.columns:
-            raise ChartError(f"Column {column!r} not found.")
+            raise ChartError(tr("error.column_missing", column=column))
 
 
 def _sample(dataset: Dataset, columns: list[str], sample_rows: int) -> pl.DataFrame:
@@ -88,7 +89,7 @@ def histogram(
     return (
         pn.ggplot(data, pn.aes(x=column))
         + pn.geom_histogram(bins=bins, fill=_PRIMARY, color="white", size=0.2)
-        + pn.labs(x=column, y="Count", title=f"Distribution of {column}")
+        + pn.labs(x=column, y=tr("chart.count"), title=tr("chart.distribution", column=column))
         + theme_apa()
     )
 
@@ -108,7 +109,7 @@ def box_plot(
         plot = (
             pn.ggplot(data, pn.aes(x=by, y=column))
             + pn.geom_boxplot(fill=_PRIMARY, alpha=0.7, outlier_alpha=0.3)
-            + pn.labs(x=by, y=column, title=f"{column} by {by}")
+            + pn.labs(x=by, y=column, title=tr("chart.by", y=column, x=by))
         )
     else:
         # geom_boxplot needs a discrete x; use a constant category.
@@ -116,7 +117,7 @@ def box_plot(
         plot = (
             pn.ggplot(data, pn.aes(x="__grp", y=column))
             + pn.geom_boxplot(fill=_PRIMARY, alpha=0.7, outlier_alpha=0.3, width=0.4)
-            + pn.labs(x="", y=column, title=f"Box plot of {column}")
+            + pn.labs(x="", y=column, title=tr("chart.box", column=column))
         )
     return plot + theme_apa()
 
@@ -146,7 +147,8 @@ def bar_counts(dataset: Dataset, column: str, *, top: int = 30) -> Any:
         # coord_flip puts limits[0] at the *bottom*, so reverse to get the largest bar on top.
         + pn.scale_x_discrete(limits=list(reversed(order)))
         + pn.coord_flip()
-        + pn.labs(x=column, y="Count", title=f"Top {min(top, len(order))} values of {column}")
+        + pn.labs(x=column, y=tr("chart.count"),
+                  title=tr("chart.top", n=min(top, len(order)), column=column))
         + theme_apa()
     )
 
@@ -169,7 +171,7 @@ def scatter(
         layer = pn.geom_point(alpha=0.6, size=1.6, color=_PRIMARY)
     return (
         pn.ggplot(data, mapping) + layer
-        + pn.labs(x=x, y=y, title=f"{y} vs {x}")
+        + pn.labs(x=x, y=y, title=tr("chart.versus", y=y, x=x))
         + theme_apa()
     )
 
@@ -200,7 +202,7 @@ def missing_heatmap(dataset: Dataset, *, max_columns: int = 80) -> Any:
         + pn.geom_col(fill="#E45756")
         + pn.scale_x_discrete(limits=list(reversed(columns)))  # first column at top
         + pn.coord_flip()
-        + pn.labs(x="", y="Missing (%)", title="Missing values by column")
+        + pn.labs(x="", y=tr("chart.missing_pct"), title=tr("chart.missing"))
         + theme_apa()
     )
 
@@ -210,7 +212,7 @@ def correlation_matrix(dataset: Dataset, *, max_columns: int = 40) -> Any:
     pn = _pn()
     numeric = [c for c in dataset.columns if dataset.dtype_of(c).is_numeric()][:max_columns]
     if len(numeric) < 2:
-        raise ChartError("At least two numeric columns are needed for a correlation matrix.")
+        raise ChartError(tr("error.correlation"))
     corr = dataset.frame.select(numeric).collect().corr()
 
     long_rows: list[dict[str, Any]] = []
@@ -233,7 +235,7 @@ def correlation_matrix(dataset: Dataset, *, max_columns: int = 40) -> Any:
                                   midpoint=0, limits=[-1, 1])
         + pn.scale_x_discrete(limits=numeric)
         + pn.scale_y_discrete(limits=list(reversed(numeric)))
-        + pn.labs(x="", y="", title="Correlation matrix (Pearson)", fill="r")
+        + pn.labs(x="", y="", title=tr("chart.correlation"), fill="r")
         + theme_apa()
         + _pn().theme(axis_text_x=_pn().element_text(rotation=45, ha="right"))
     )
@@ -257,8 +259,8 @@ _CHARTS = {
 def available_charts() -> list[dict[str, Any]]:
     """Metadata for the UI: which charts exist and what columns each needs."""
     return [
-        {"kind": kind, "label": label, "needs": needs}
-        for kind, (_, label, needs) in _CHARTS.items()
+        {"kind": kind, "label": tr(f"chart.kind.{kind}"), "needs": needs}
+        for kind, (_, _label, needs) in _CHARTS.items()
     ]
 
 

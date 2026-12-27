@@ -49,8 +49,14 @@ class UISettings(BaseModel):
     language: str = "en"           # "en" | "tr"
     theme: str = "dark"            # "dark" | "light"
     font_size: str = "medium"      # "small" | "medium" | "large" | "x-large"
-    # Show at most this many rows in the interactive table view (the full frame stays lazy).
+    # The table view reads the data in pages of this many rows.
     table_page_size: int = Field(default=500, gt=0)
+    # Show what a step would change before applying it: "always", only when data would be lost
+    # ("loss"), or "never". Every step can be undone either way.
+    confirm_steps: str = "always"
+    # Window size and panel arrangement of the last session (Qt's own format, base64).
+    window_geometry: str = ""
+    window_state: str = ""
 
 
 class AppSettings(BaseModel):

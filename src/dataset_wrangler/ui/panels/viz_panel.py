@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from dataset_wrangler.core.errors import explain
 from dataset_wrangler.core.i18n import tr
 from dataset_wrangler.core.viz import (
     ChartError,
@@ -34,8 +35,10 @@ from dataset_wrangler.core.viz import (
     save_figure,
 )
 from dataset_wrangler.ui.session import Session
+from dataset_wrangler.ui.widgets import keep_narrow
 
 _NONE = "—"
+_SCREEN_DPI = 100
 
 
 class VizPanel(QWidget):
@@ -51,13 +54,16 @@ class VizPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.addLayout(self._build_controls())
         self._canvas_holder = QVBoxLayout()
+        self._empty = QLabel(tr("viz.empty"))
+        self._empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._canvas_holder.addWidget(self._empty)
         layout.addLayout(self._canvas_holder, stretch=1)
         layout.addLayout(self._build_export_row())
 
         self._latex = QPlainTextEdit()
         self._latex.setReadOnly(True)
         self._latex.setPlaceholderText(tr("viz.latex_hint"))
-        self._latex.setMaximumHeight(110)
+        self._latex.setMaximumHeight(64)
         layout.addWidget(self._latex)
 
         self._on_kind_changed()
@@ -75,6 +81,8 @@ class VizPanel(QWidget):
         self._y = QComboBox()
         self._color = QComboBox()
         self._by = QComboBox()
+        for combo in (self._x, self._y, self._color, self._by):
+            keep_narrow(combo)
 
         self._x_label = QLabel(tr("viz.column"))
         self._y_label = QLabel("Y")
@@ -180,7 +188,7 @@ class VizPanel(QWidget):
             QMessageBox.warning(self, tr("panel.visualization"), str(exc))
             return
         except Exception as exc:  # noqa: BLE001 - surface plotting failures to the user
-            QMessageBox.warning(self, tr("panel.visualization"), str(exc))
+            QMessageBox.warning(self, tr("panel.visualization"), explain(exc))
             return
         finally:
             QGuiApplication.restoreOverrideCursor()
@@ -191,9 +199,12 @@ class VizPanel(QWidget):
         from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 
         # Replace any existing canvas.
+        self._empty.hide()
         if self._canvas is not None:
             self._canvas.setParent(None)
             self._canvas.deleteLater()
+        # The figure is made for print (300 dpi); at that density its text fills the screen.
+        figure.set_dpi(_SCREEN_DPI)
         self._canvas = FigureCanvasQTAgg(figure)
         self._canvas_holder.addWidget(self._canvas)
         self._canvas.draw_idle()
@@ -214,7 +225,7 @@ class VizPanel(QWidget):
             # save_figure may correct the extension, so cite the path it actually wrote.
             written = save_figure(self._current_plot, path, fmt=fmt)
         except Exception as exc:  # noqa: BLE001 - e.g. PGF without a LaTeX install
-            QMessageBox.critical(self, tr("panel.visualization"), str(exc))
+            QMessageBox.critical(self, tr("panel.visualization"), explain(exc))
             return
         snippet = latex_figure_snippet(written, caption=self._session.dataset.name,
                                        label=self._current_kind())

@@ -39,6 +39,8 @@ def explain(exc: BaseException) -> str:
         return tr("error.compare_number")
     if "cannot compare 'date/datetime/time'" in text:
         return tr("error.compare_date")
+    if "found more fields than defined in 'Schema'" in text:
+        return tr("error.ragged")
     if "regex parse error" in text:
         reason = re.search(r"error: (?!regex)(.+)", text)
         return tr("error.regex", detail=reason.group(1) if reason else _first_paragraph(text))

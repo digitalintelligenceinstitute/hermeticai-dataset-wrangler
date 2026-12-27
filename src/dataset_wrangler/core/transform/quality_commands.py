@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 import polars as pl
 
 from dataset_wrangler.core.engine.dataset import Dataset
+from dataset_wrangler.core.i18n import tr
 from dataset_wrangler.core.quality.outliers import (
     BOUNDED_METHODS,
     DEFAULT_MAX_ROWS,
@@ -86,7 +87,7 @@ class HandleOutliers(Command):
 
     def _apply_isolation_forest(self, dataset: Dataset) -> Dataset:
         if self.action == "clip":
-            raise ValueError("The 'clip' action is not available for Isolation Forest (no bounds).")
+            raise ValueError(tr("error.clip_forest"))
         mask = outlier_mask(
             dataset, self.column, method="isolation_forest", contamination=self.contamination
         )
@@ -109,10 +110,7 @@ class HandleOutliers(Command):
     # -- description ----------------------------------------------------------------------
 
     def describe(self) -> str:
-        verb = {
-            "remove": "Remove", "null": "Null out", "clip": "Clip", "flag": "Flag",
-        }[self.action]
-        return f"{verb} {self.method.upper()} outliers in '{self.column}'"
+        return tr(f"step.outliers_{self.action}", method=self.method.upper(), column=self.column)
 
     # -- codegen --------------------------------------------------------------------------
 
@@ -258,7 +256,7 @@ class RemapValues(Command):
         n = len(self.mapping)
         targets = sorted(set(self.mapping.values()))
         canon = ", ".join(targets[:3]) + (" …" if len(targets) > 3 else "")
-        return f"Remap {n} value(s) in '{self.column}' → {canon}"
+        return tr("step.remap_values", n=n, column=self.column, targets=canon)
 
     def to_polars(self, frame_var: str = "df") -> str:
         return (

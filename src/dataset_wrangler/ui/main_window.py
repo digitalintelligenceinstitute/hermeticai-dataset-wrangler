@@ -10,18 +10,27 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt, QThreadPool
-from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QGuiApplication, QKeySequence
+from PySide6.QtCore import QByteArray, Qt, QThreadPool
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QCloseEvent,
+    QGuiApplication,
+    QKeySequence,
+    QShowEvent,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
     QFileDialog,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QMainWindow,
     QMessageBox,
     QPushButton,
     QTableView,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -40,7 +49,14 @@ from dataset_wrangler.core.io import (
 from dataset_wrangler.core.transform.base import Command
 from dataset_wrangler.core.transform.commands import FilterRows
 from dataset_wrangler.ui import theme
-from dataset_wrangler.ui.dialogs import CodebookDialog, GuideDialog, ValidationDialog
+from dataset_wrangler.ui.dialogs import (
+    CodebookDialog,
+    GuideDialog,
+    ImportDialog,
+    SettingsDialog,
+    ValidationDialog,
+    needs_import_dialog,
+)
 from dataset_wrangler.ui.models import PolarsTableModel
 from dataset_wrangler.ui.panels import (
     AssistantPanel,
@@ -60,23 +76,68 @@ class MainWindow(QMainWindow):
         set_language(self.session.settings.ui.language)
         self._pool = QThreadPool.globalInstance()
         self._busy = False  # True while a file or a step is being worked on off-thread
+        self._shown = False
         self._closing = False  # True once the user has decided what happens to unsaved steps
         self._docks: list[QDockWidget] = []  # for the View menu's show/hide toggles
 
-        self._update_title()
         self.setWindowIcon(theme.brand_icon())
-        self.resize(1320, 840)
+        self.setDockNestingEnabled(True)
+        self._build()
+        self._default_state = self.saveState()
+        self._restore_window()
+        self._update_title()
 
+    def _build(self) -> None:
         self._build_central()
         self._build_panels()
         self._build_menus()
         self.statusBar().showMessage(tr("status.ready"))
 
+    def _rebuild(self) -> None:
+        """Create every widget again, e.g. in another language, and keep the open work."""
+        state = self.saveState()
+        for dock in self._docks:
+            self.removeDockWidget(dock)
+            dock.deleteLater()
+        self._docks.clear()
+        self.menuBar().clear()
+        self._build()
+        self.restoreState(state)
+        self._refresh_all()
+
+    def _restore_window(self) -> None:
+        """Bring back the size and arrangement of the last session, if they still fit."""
+        ui = self.session.settings.ui
+        available = self.screen().availableGeometry()
+        self.resize(min(1320, available.width() - 40), min(840, available.height() - 60))
+        self._set_default_widths()
+        if ui.window_geometry:
+            self.restoreGeometry(QByteArray.fromBase64(ui.window_geometry.encode()))
+        if ui.window_state:
+            self.restoreState(QByteArray.fromBase64(ui.window_state.encode()))
+
+    def _reset_layout(self) -> None:
+        self.restoreState(self._default_state)
+        for dock in self._docks:
+            dock.show()
+        self._set_default_widths()
+
+    def _set_default_widths(self) -> None:
+        self.resizeDocks(self._docks[:2], [370, 400], Qt.Orientation.Horizontal)
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt override
+        super().showEvent(event)
+        # Qt only honours dock widths once the window is on screen.
+        if not self._shown and not self.session.settings.ui.window_state:
+            self._set_default_widths()
+        self._shown = True
+
     # -- construction ---------------------------------------------------------------------
 
     def _build_central(self) -> None:
-        central = QWidget()
-        layout = QVBoxLayout(central)
+        data_tab = QWidget()
+        layout = QVBoxLayout(data_tab)
+        layout.setContentsMargins(8, 8, 8, 4)
 
         # SQL-like filter bar.
         filter_row = QHBoxLayout()
@@ -97,13 +158,20 @@ class MainWindow(QMainWindow):
         self._table_view.setAlternatingRowColors(True)
         layout.addWidget(self._table_view)
 
-        self.setCentralWidget(central)
+        self._size_label = QLabel()
+        layout.addWidget(self._size_label)
+
+        self._viz_panel = VizPanel(self.session)
+        self._tabs = QTabWidget()
+        self._tabs.setDocumentMode(True)
+        self._tabs.addTab(data_tab, tr("panel.data"))
+        self._tabs.addTab(self._viz_panel, tr("panel.visualization"))
+        self.setCentralWidget(self._tabs)
 
     def _build_panels(self) -> None:
         self._profile_panel = ProfilePanel()
         self._history_panel = HistoryPanel()
         self._quality_panel = QualityPanel(self.session)
-        self._viz_panel = VizPanel(self.session)
         self._assistant_panel = AssistantPanel(self.session)
 
         self._history_panel.undo_requested.connect(self._on_undo)
@@ -111,22 +179,20 @@ class MainWindow(QMainWindow):
         self._quality_panel.command_approved.connect(self._apply_command)
         self._assistant_panel.command_approved.connect(self._apply_proposal)
 
-        self._add_dock(tr("panel.profile"), self._profile_panel, Qt.DockWidgetArea.RightDockWidgetArea)
-        self._add_dock(tr("panel.history"), self._history_panel, Qt.DockWidgetArea.RightDockWidgetArea)
-        self._add_dock(
-            tr("panel.quality_tools"), self._quality_panel, Qt.DockWidgetArea.LeftDockWidgetArea
-        )
-        self._add_dock(
-            tr("panel.assistant"), self._assistant_panel, Qt.DockWidgetArea.RightDockWidgetArea
-        )
-        self._add_dock(
-            tr("panel.visualization"), self._viz_panel, Qt.DockWidgetArea.BottomDockWidgetArea
-        )
+        left, right = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea
+        self._add_dock("quality_tools", self._quality_panel, left)
+        profile = self._add_dock("profile", self._profile_panel, right)
+        # One on top of the other: side by side they need more height than a laptop screen has.
+        for name, panel in (("history", self._history_panel), ("assistant", self._assistant_panel)):
+            self.tabifyDockWidget(profile, self._add_dock(name, panel, right))
+        self.setTabPosition(right, QTabWidget.TabPosition.North)
+        profile.raise_()
 
-    def _add_dock(self, title: str, widget: QWidget, area: Qt.DockWidgetArea) -> QDockWidget:
-        dock = QDockWidget(title, self)
+    def _add_dock(self, name: str, widget: QWidget, area: Qt.DockWidgetArea) -> QDockWidget:
+        dock = QDockWidget(tr(f"panel.{name}"), self)
         dock.setWidget(widget)
-        dock.setObjectName(title)
+        # Identifies the dock in the saved layout, so it must not depend on the language.
+        dock.setObjectName(name)
         self.addDockWidget(area, dock)
         self._docks.append(dock)
         return dock
@@ -156,6 +222,11 @@ class MainWindow(QMainWindow):
             action = QAction(label, self)
             action.triggered.connect(handler)
             export_menu.addAction(action)
+
+        file_menu.addSeparator()
+        settings_action = QAction(tr("menu.settings"), self)
+        settings_action.triggered.connect(self._open_settings)
+        file_menu.addAction(settings_action)
 
         file_menu.addSeparator()
         exit_action = QAction(tr("menu.file.exit"), self)
@@ -222,6 +293,10 @@ class MainWindow(QMainWindow):
         panels_menu = view_menu.addMenu(tr("view.panels"))
         for dock in self._docks:
             panels_menu.addAction(dock.toggleViewAction())
+        panels_menu.addSeparator()
+        reset_action = QAction(tr("view.reset_layout"), self)
+        reset_action.triggered.connect(self._reset_layout)
+        panels_menu.addAction(reset_action)
 
     def _apply_appearance(self) -> None:
         app = QApplication.instance()
@@ -327,8 +402,18 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(
             self, tr("menu.file.open"), start_dir, read_filter_string()
         )
-        if path:
+        if not path:
+            return
+        if not needs_import_dialog(Path(path)):
             self._load_file(path)
+            return
+        try:
+            dialog = ImportDialog(Path(path), self)
+        except Exception as exc:  # noqa: BLE001 - e.g. a damaged workbook
+            self._show_error(tr("error.open_failed", error=explain(exc)))
+            return
+        if dialog.exec() == ImportDialog.DialogCode.Accepted:
+            self._load_file(path, **dialog.options())
 
     def _load_file(self, path: str, **options: object) -> None:
         self._run(
@@ -457,15 +542,28 @@ class MainWindow(QMainWindow):
 
     def _refresh_all(self) -> None:
         """Show the current dataset in the table and in every panel."""
-        dataset = self.session.dataset
-        if dataset is not None:
-            self._table_model.set_frame(dataset.head(self.session.settings.ui.table_page_size))
+        self._refresh_table()
         if self.session.profile is not None:
             self._profile_panel.show_profile(self.session.profile)
         self._history_panel.update_history(self.session.history)
         self._quality_panel.refresh_columns()
         self._viz_panel.refresh_columns()
         self._update_title()
+
+    def _refresh_table(self) -> None:
+        dataset, profile = self.session.dataset, self.session.profile
+        if dataset is None:
+            return
+        rows = profile.overview.n_rows if profile is not None else dataset.row_count()
+        # Stay where the user was looking; most steps change one column.
+        bars = (self._table_view.horizontalScrollBar(), self._table_view.verticalScrollBar())
+        positions = [bar.value() for bar in bars]
+        self._table_model.set_dataset(dataset, rows, self.session.settings.ui.table_page_size)
+        for bar, position in zip(bars, positions):
+            bar.setValue(position)
+        self._size_label.setText(
+            tr("table.size", rows=f"{rows:,}", cols=f"{len(dataset.columns):,}")
+        )
 
     def _update_title(self) -> None:
         name = f"{theme.APP_NAME} — {tr('app.subtitle')}"
@@ -481,7 +579,9 @@ class MainWindow(QMainWindow):
 
     def _export_script(self, flavour: str) -> None:
         make = to_polars_script if flavour == "polars" else to_pandas_script
-        self._export(lambda: make(self._commands()), "Python (*.py)", ".py")
+        self._export(
+            lambda: make(self._commands(), self.session.history.initial), "Python (*.py)", ".py"
+        )
 
     def _export_yaml(self) -> None:
         self._export(lambda: to_yaml_pipeline(self._commands()), "YAML (*.yaml *.yml)", ".yaml")
@@ -514,6 +614,10 @@ class MainWindow(QMainWindow):
                 if answer == QMessageBox.StandardButton.Save:
                     self._save_file(then=self._close_for_good)
                 return
+        ui = self.session.settings.ui
+        ui.window_geometry = self.saveGeometry().toBase64().data().decode()
+        ui.window_state = self.saveState().toBase64().data().decode()
+        save_settings(self.session.settings)
         # Let in-flight workers finish before the widgets are torn down.
         self._pool.waitForDone(3000)
         super().closeEvent(event)
@@ -521,6 +625,19 @@ class MainWindow(QMainWindow):
     def _close_for_good(self) -> None:
         self._closing = True
         self.close()
+
+    def _open_settings(self) -> None:
+        settings = self.session.settings
+        dialog = SettingsDialog(settings, self)
+        if dialog.exec() != SettingsDialog.DialogCode.Accepted:
+            return
+        language = settings.ui.language
+        dialog.apply_to(settings)
+        save_settings(settings)
+        self.session.reload_assistant()
+        if settings.ui.language != language:
+            set_language(settings.ui.language)
+            self._rebuild()
 
     def _open_codebook(self) -> None:
         if self.session.dataset is None:
@@ -545,10 +662,8 @@ class MainWindow(QMainWindow):
             f"Hermetic<span style='color:{pal.amber};'>AI</span></div>"
             f"<div style='color:{pal.accent};font-size:12px;margin-bottom:10px;'>"
             f"by {theme.ORG_NAME}</div>"
-            f"<p style='color:{pal.text};'>A local-first, AI-assisted data wrangling workbench "
-            f"for researchers.</p>"
-            f"<p style='color:{pal.muted};'>Everything runs on your machine. "
-            f"No data leaves the computer.</p>"
+            f"<p style='color:{pal.text};'>{tr('about.tagline')}</p>"
+            f"<p style='color:{pal.muted};'>{tr('about.privacy')}</p>"
             f"<p style='color:{pal.muted};font-size:11px;letter-spacing:1px;'>"
             f"{theme.CITIES}</p>"
         )

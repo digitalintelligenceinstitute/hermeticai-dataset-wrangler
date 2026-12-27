@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from dataset_wrangler.core.i18n import tr
+from dataset_wrangler.core.i18n import term, tr
 from dataset_wrangler.core.profiling.models import ColumnProfile, DatasetProfile
 
 
@@ -44,9 +44,9 @@ class ProfilePanel(QWidget):
 
         self._table = QTableWidget(0, 8)
         self._table.setHorizontalHeaderLabels([
-            tr("profile.column"), tr("profile.dtype"), "semantic",
+            tr("profile.column"), tr("profile.dtype"), tr("profile.semantic"),
             tr("profile.missing"), tr("profile.unique"),
-            tr("profile.mean"), tr("profile.median"), "flags",
+            tr("profile.mean"), tr("profile.median"), tr("profile.flags"),
         ])
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -79,9 +79,9 @@ class ProfilePanel(QWidget):
                 f"<b>{tr('profile.primary_keys')}:</b> {', '.join(ov.candidate_primary_keys)}"
             )
         if ov.constant_columns:
-            parts.append(f"<b>constant:</b> {', '.join(ov.constant_columns)}")
+            parts.append(f"<b>{tr('profile.constant')}:</b> {', '.join(ov.constant_columns)}")
         if ov.empty_columns:
-            parts.append(f"<b>empty:</b> {', '.join(ov.empty_columns)}")
+            parts.append(f"<b>{tr('profile.empty')}:</b> {', '.join(ov.empty_columns)}")
         self._overview_label.setText("&nbsp;&nbsp;•&nbsp;&nbsp;".join(parts))
 
     def _render_columns(self, columns: list[ColumnProfile]) -> None:
@@ -89,7 +89,8 @@ class ProfilePanel(QWidget):
         for row, col in enumerate(columns):
             self._set(row, 0, col.name)
             self._set(row, 1, col.dtype)
-            self._set(row, 2, col.semantic_type.value)
+            kind = col.semantic_type.value
+            self._set(row, 2, term("is_constant" if kind == "constant" else kind))
             self._set(row, 3, f"{col.missing_pct:.1f}", numeric=True,
                       warn=col.missing_pct > 20)
             self._set(row, 4, f"{col.unique:,}", numeric=True)
@@ -101,7 +102,7 @@ class ProfilePanel(QWidget):
     def _flags(col: ColumnProfile) -> list[str]:
         flags = []
         if col.is_constant:
-            flags.append("constant")
+            flags.append("is_constant")
         if col.is_nearly_constant:
             flags.append("near-constant")
         if col.is_empty:
@@ -116,7 +117,7 @@ class ProfilePanel(QWidget):
             flags.append("invisible")
         if col.has_unexpected_unicode:
             flags.append("unicode")
-        return flags
+        return [term(flag) for flag in flags]
 
     def _set(self, row: int, col: int, text: str, *, numeric: bool = False,
              warn: bool = False) -> None:

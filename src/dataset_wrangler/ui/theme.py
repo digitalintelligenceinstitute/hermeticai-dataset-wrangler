@@ -195,6 +195,7 @@ def build_stylesheet(pal: Palette, font_px: int = 13) -> str:
     line_strong = _rgba(pal, 0.40)
     line_soft = _rgba(pal, 0.10)
     sel_bg = _rgba(pal, 0.30)
+    arrow = (_ASSETS / "chevron_down.svg").as_posix()
     return f"""
 QWidget {{
     background-color: {pal.bg};
@@ -222,6 +223,7 @@ QDockWidget::title {{
     background: {pal.bg_soft}; padding: 9px 14px;
     border: 1px solid {line}; border-left: 2px solid {pal.accent};
 }}
+QTabBar {{ qproperty-drawBase: 0; }}
 QTabBar::tab {{
     background: {pal.bg_soft}; color: {pal.muted}; padding: 8px 16px;
     border: 1px solid {line}; border-bottom: none; margin-right: 2px;
@@ -269,7 +271,8 @@ QLineEdit, QPlainTextEdit, QTextEdit, QTextBrowser, QSpinBox, QDoubleSpinBox, QC
 }}
 QLineEdit:focus, QPlainTextEdit:focus, QTextBrowser:focus,
 QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {pal.accent}; }}
-QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox::drop-down {{ border: none; width: 26px; }}
+QComboBox::down-arrow {{ image: url("{arrow}"); width: 12px; height: 12px; }}
 QComboBox QAbstractItemView {{
     background: {pal.card}; border: 1px solid {line_strong};
     selection-background-color: {_rgba(pal, 0.18)}; selection-color: {pal.accent_bright};
@@ -292,9 +295,17 @@ QTableView QTableCornerButton::section {{ background: {pal.header_bg}; border: n
 QTableWidget {{ background: {pal.table_bg}; }}
 
 /* Lists */
-QListWidget {{ background: {pal.input}; border: 1px solid {line}; border-radius: 8px; }}
-QListWidget::item {{ padding: 5px 6px; }}
-QListWidget::item:selected {{ background: {_rgba(pal, 0.20)}; color: {pal.accent_bright}; }}
+QListWidget, QTreeWidget {{ background: {pal.input}; border: 1px solid {line}; border-radius: 8px; }}
+QListWidget::item, QTreeWidget::item {{ padding: 5px 6px; }}
+QListWidget::item:selected, QTreeWidget::item:selected {{
+    background: {_rgba(pal, 0.20)}; color: {pal.accent_bright};
+}}
+QAbstractItemView::indicator {{
+    width: 14px; height: 14px; border: 1px solid {line_strong};
+    border-radius: 3px; background: {pal.input};
+}}
+QAbstractItemView::indicator:checked {{ background: {pal.accent}; border-color: {pal.accent}; }}
+QTabWidget::pane {{ border: none; border-top: 1px solid {line}; }}
 
 /* Checkboxes */
 QCheckBox {{ color: {pal.text}; spacing: 8px; }}

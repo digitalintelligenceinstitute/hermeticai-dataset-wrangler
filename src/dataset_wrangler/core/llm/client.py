@@ -6,8 +6,10 @@ internet: the base URL is user-configured and expected to be a loopback / LAN ad
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from dataset_wrangler.core.config import LLMSettings
 
@@ -16,6 +18,17 @@ if TYPE_CHECKING:  # pragma: no cover
 
 # A chat message is a plain ``{"role": ..., "content": ...}`` dict.
 Message = dict[str, str]
+
+
+def is_local_address(url: str) -> bool:
+    """True when ``url`` points at this computer, so that nothing sent there leaves it."""
+    host = urlsplit(url).hostname or ""
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 class LLMConnectionError(RuntimeError):

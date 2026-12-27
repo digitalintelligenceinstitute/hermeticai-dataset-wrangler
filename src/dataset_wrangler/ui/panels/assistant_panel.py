@@ -128,6 +128,9 @@ class AssistantPanel(QWidget):
         if self._session.dataset is None:
             self._append("system", tr("assistant.no_dataset"))
             return
+        if not self._session.settings.llm.enabled:
+            self._append("system", tr("assistant.disabled"))
+            return
         self._input.clear()
         self._append("user", text)
         self._set_busy(True)

@@ -11,6 +11,7 @@ from collections.abc import Sequence
 import polars as pl
 
 from dataset_wrangler.core.engine.dataset import Dataset
+from dataset_wrangler.core.i18n import term, tr
 from dataset_wrangler.core.validation.models import (
     Expectation,
     ExpectationKind,
@@ -41,17 +42,17 @@ def validate(dataset: Dataset, expectations: Sequence[Expectation]) -> Validatio
 
 def _evaluate(dataset: Dataset, exp: Expectation, n_rows: int) -> ExpectationResult:
     if exp.column not in dataset.columns:
-        return ExpectationResult(exp, success=False, message=f"column '{exp.column}' not found")
+        return ExpectationResult(exp, success=False, message=tr("error.column_missing", column=exp.column))
 
     kind = exp.kind
     if kind is ExpectationKind.OF_TYPE:
         return _check_type(dataset, exp, n_rows)
     if kind is ExpectationKind.UNIQUE:
         failures = _count(dataset, pl.col(exp.column).is_duplicated())
-        return _result(exp, failures, n_rows, f"{failures} duplicated value(s)")
+        return _result(exp, failures, n_rows, tr("result.duplicated", n=failures))
     if kind is ExpectationKind.NOT_NULL:
         failures = _count(dataset, pl.col(exp.column).is_null())
-        return _result(exp, failures, n_rows, f"{failures} null value(s)")
+        return _result(exp, failures, n_rows, tr("result.null", n=failures))
     if kind is ExpectationKind.MAX_MISSING:
         nulls = _count(dataset, pl.col(exp.column).is_null())
         threshold = float(exp.params.get("threshold", 0))
@@ -74,7 +75,7 @@ def _evaluate(dataset: Dataset, exp: Expectation, n_rows: int) -> ExpectationRes
         return ExpectationResult(exp, success=False, message=f"unknown kind {kind.value}")
 
     failures = _count(dataset, violation)
-    return _result(exp, failures, non_null, f"{failures} value(s) failed")
+    return _result(exp, failures, non_null, tr("result.failed", n=failures))
 
 
 def _range_violation(col: pl.Expr, exp: Expectation) -> pl.Expr:
@@ -100,7 +101,8 @@ def _check_type(dataset: Dataset, exp: Expectation, n_rows: int) -> ExpectationR
     ok = bool(check(dtype)) if check else False
     return ExpectationResult(
         exp, success=ok, n_failures=0 if ok else n_rows, n_considered=n_rows,
-        message=f"actual type {dtype}" + ("" if ok else f", expected {expected}"),
+        message=tr("result.type", dtype=dtype)
+        + ("" if ok else tr("result.expected", dtype=term(expected))),
     )
 
 

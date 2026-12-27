@@ -9,7 +9,8 @@ from dataset_wrangler.core.i18n.translator import (
     available_languages,
     get_translator,
     set_language,
+    term,
     tr,
 )
 
-__all__ = ["available_languages", "get_translator", "set_language", "tr"]
+__all__ = ["available_languages", "get_translator", "set_language", "term", "tr"]
