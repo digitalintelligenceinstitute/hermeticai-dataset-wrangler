@@ -77,5 +77,6 @@ dist\DatasetWrangler.exe
 ```
 
 Open a CSV, confirm the profile populates, apply a filter, and undo it. If the AI panel is used,
-start LM Studio (or another OpenAI-compatible server) at `http://127.0.0.1:1234` first.
+choose a downloaded model in **File → Settings** first, or start LM Studio (or another
+OpenAI-compatible server) at `http://127.0.0.1:1234`.
 ```

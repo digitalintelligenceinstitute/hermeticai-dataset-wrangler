@@ -245,4 +245,5 @@ class AssistantPanel(QWidget):
         self._send_btn.setText(tr("assistant.stop" if busy else "assistant.send"))
         self._input.setEnabled(not busy)
         if busy:
-            self._append("system", tr("assistant.thinking"))
+            loading = self._session.llm.loads_model_first
+            self._append("system", tr("assistant.loading" if loading else "assistant.thinking"))

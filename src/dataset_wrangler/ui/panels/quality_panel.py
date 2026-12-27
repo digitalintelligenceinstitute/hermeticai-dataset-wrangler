@@ -38,6 +38,7 @@ from dataset_wrangler.core.quality import (
 from dataset_wrangler.core.quality.clustering import cluster_column
 from dataset_wrangler.core.quality.text_clustering import (
     cluster_texts,
+    download_bytes,
     is_available as text_clustering_available,
     label_clusters,
     samples_by_cluster,
@@ -57,6 +58,7 @@ from dataset_wrangler.core.transform.reshape_commands import (
     Rank,
     Standardize,
 )
+from dataset_wrangler.ui.dialogs.download_question import allow_download
 from dataset_wrangler.ui.session import Session
 from dataset_wrangler.ui.widgets import CollapsibleSection, code_combo, keep_narrow, repopulate
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
@@ -516,6 +518,8 @@ class QualityPanel(QWidget):
         if not self._tc_label.isChecked():
             # Ids only — the command clusters on apply.
             self.command_approved.emit(TextClusterCommand(column, mcs))
+            return
+        if not allow_download(download_bytes(), self):
             return
         # AI-label path: cluster + label off-thread, then emit the command with the labels.
         self._tc_run.setEnabled(False)

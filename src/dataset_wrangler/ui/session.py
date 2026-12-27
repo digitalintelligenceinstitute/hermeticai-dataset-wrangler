@@ -62,7 +62,7 @@ class Session:
         self.history: History | None = None
         self._saved_steps: list[Command] = []  # the steps contained in the last save
         self._duck = DuckSession()
-        self._llm_client = LLMClient(self.settings.llm)
+        self._connect_model()
         self.assistant = Assistant(self._llm_client, language=self.settings.ui.language)
 
     # -- dataset lifecycle ----------------------------------------------------------------
@@ -214,9 +214,15 @@ class Session:
 
     # -- llm ------------------------------------------------------------------------------
 
+    def _connect_model(self) -> None:
+        self._llm_settings = self.settings.llm.model_copy()
+        self._llm_client = LLMClient(self._llm_settings)
+
     def reload_assistant(self) -> None:
         """Pick up changed AI or language settings."""
-        self._llm_client = LLMClient(self.settings.llm)
+        if self._llm_settings != self.settings.llm:  # otherwise a loaded model stays loaded
+            self._llm_client.close()
+            self._connect_model()
         self.assistant = Assistant(self._llm_client, language=self.settings.ui.language)
 
     @property
@@ -225,3 +231,7 @@ class Session:
 
     def llm_available(self) -> bool:
         return self.settings.llm.enabled and self._llm_client.is_available()
+
+    def close(self) -> None:
+        """Free what a closed window no longer needs: the memory of a model run by the program."""
+        self._llm_client.close()

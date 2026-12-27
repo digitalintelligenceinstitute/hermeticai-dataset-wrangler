@@ -26,7 +26,7 @@ def test_every_key_used_in_the_code_exists() -> None:
         key
         for path in ROOT.rglob("*.py")
         for key in re.findall(r"""["']([a-z_]+(?:\.[\w\-#]+)+)["']""", path.read_text("utf-8"))
-        if key.split(".")[0] in areas and not key.endswith(".yaml")
+        if key.split(".")[0] in areas and not key.endswith((".yaml", ".json"))
     }
     assert len(used) > 300
     assert sorted(used - set(LOCALES["en"])) == []

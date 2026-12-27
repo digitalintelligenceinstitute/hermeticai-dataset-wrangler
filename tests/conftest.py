@@ -17,12 +17,15 @@ import pytest
 from dataset_wrangler.core.config import settings as settings_module
 from dataset_wrangler.core.engine import Dataset
 from dataset_wrangler.core.i18n import set_language
+from dataset_wrangler.core.llm import local_engine
 
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
-    """Keep tests away from the real settings file, and start each one in English."""
+    """Keep tests away from the real settings and models, and start each one in English."""
     folder = tmp_path_factory.mktemp("config")
+    monkeypatch.setattr(local_engine, "_lm_studio_home", lambda: folder / "lms")
+    monkeypatch.setattr(local_engine, "_hugging_face_cache", lambda: folder / "hub")
     monkeypatch.setattr(settings_module, "CONFIG_PATH", folder / "settings.yaml")
     set_language("en")
     yield

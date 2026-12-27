@@ -1,7 +1,9 @@
 """A thin wrapper over the OpenAI-compatible chat API, pointed at a *local* server.
 
-The default endpoint is LM Studio's ``http://127.0.0.1:1234/v1``. Nothing here reaches the public
-internet: the base URL is user-configured and expected to be a loopback / LAN address.
+The server is either one that is already running, by default LM Studio's
+``http://127.0.0.1:1234/v1``, or a :class:`LocalEngine` that this program runs itself. Nothing here
+reaches the public internet: the base URL is user-configured and expected to be a loopback / LAN
+address.
 """
 
 from __future__ import annotations
@@ -14,6 +16,8 @@ from urllib.parse import urlsplit
 
 from dataset_wrangler.core.config import LLMSettings
 from dataset_wrangler.core.i18n import grouped, tr
+from dataset_wrangler.core.llm.errors import LLMCancelled, LLMConnectionError, LLMError
+from dataset_wrangler.core.llm.local_engine import LocalEngine, find_engine
 from dataset_wrangler.core.llm.replies import looks_like_json
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -35,34 +39,43 @@ def is_local_address(url: str) -> bool:
         return False
 
 
-class LLMError(RuntimeError):
-    """The model did not give a usable answer; the message says why, in the user's language."""
-
-
-class LLMConnectionError(LLMError):
-    """The server cannot be reached at all."""
-
-
-class LLMCancelled(LLMError):
-    """The user stopped waiting for the answer."""
-
-
 # Some servers leave the reasoning of a "thinking" model in the answer.
 _THINKING = re.compile(r"^\s*<think>.*?(?:</think>|\Z)", re.DOTALL)
+
+# A computer without a graphics card can take minutes to read a long request. When the program runs
+# the model itself it would notice if the model had stopped, so it can afford to wait.
+_OWN_ENGINE_TIMEOUT_S = 900
 
 
 class LLMClient:
     """Chat completions against a local, OpenAI-compatible server."""
 
     def __init__(self, settings: LLMSettings) -> None:
-        self._settings = settings
+        self._settings = settings.model_copy()
+        self._engine: LocalEngine | None = None
+        if settings.run_in_app:
+            self._engine = LocalEngine(settings.model_file, settings.engine_file)
+            self._settings.request_timeout_s = _OWN_ENGINE_TIMEOUT_S
         self._client: OpenAI | None = None
         self._can_skip_thinking = True  # until the server objects
+
+    @property
+    def loads_model_first(self) -> bool:
+        """True when the next answer has to wait until the model has been loaded."""
+        return self._engine is not None and not self._engine.is_ready()
+
+    def close(self) -> None:
+        """Free the memory of a model this program runs. The client cannot be used afterwards."""
+        if self._engine is not None:
+            self._engine.stop()
 
     # -- lazy client construction ---------------------------------------------------------
 
     def _ensure_client(self) -> "OpenAI":
-        if self._client is None:
+        url, key = self._settings.base_url, self._settings.api_key or "not-needed"
+        if self._engine is not None:
+            url, key = self._engine.url, self._engine.api_key
+        if self._client is None or str(self._client.base_url).rstrip("/") != url.rstrip("/"):
             try:
                 from openai import OpenAI
             except ImportError as exc:  # pragma: no cover - environment dependent
@@ -70,8 +83,8 @@ class LLMClient:
                     "The 'openai' package is required for the AI assistant."
                 ) from exc
             self._client = OpenAI(
-                base_url=self._settings.base_url,
-                api_key=self._settings.api_key or "not-needed",
+                base_url=url,
+                api_key=key,
                 timeout=self._settings.request_timeout_s,
                 max_retries=0,
             )
@@ -85,7 +98,9 @@ class LLMClient:
     # -- health ---------------------------------------------------------------------------
 
     def is_available(self) -> bool:
-        """Return True if the server responds to a models listing quickly."""
+        """True if the server responds to a models listing, or if everything to run one is here."""
+        if self._engine is not None:
+            return self._engine.can_start()
         try:
             self._ensure_client().models.list()
             return True
@@ -121,6 +136,10 @@ class LLMClient:
         """
         parts: list[str] = []
         cut_off = False
+        if self._engine is not None:
+            # Two characters per token is on the safe side, in Turkish and in JSON too.
+            length = sum(len(m["content"]) for m in messages) // 2
+            self._engine.start(length + self._settings.max_tokens, cancelled)
         try:
             with self._start(messages, think) as stream:
                 for chunk in stream:
@@ -172,7 +191,12 @@ class LLMClient:
         if isinstance(exc, openai.APITimeoutError):
             return LLMError(tr("assistant.timeout", s=round(self._settings.request_timeout_s)))
         if isinstance(exc, openai.APIConnectionError):
-            return LLMConnectionError(tr("assistant.disconnected", url=self._settings.base_url))
+            if self._engine is not None:
+                return LLMConnectionError(tr("engine.stopped"))
+            message = tr("assistant.disconnected", url=self._settings.base_url)
+            if find_engine() is not None:
+                message += " " + tr("assistant.try_in_app")
+            return LLMConnectionError(message)
         detail = str(exc)
         if isinstance(exc, openai.APIError):
             body = exc.body.get("error", exc.body) if isinstance(exc.body, dict) else exc.body
@@ -180,5 +204,5 @@ class LLMClient:
         if "no models loaded" in detail.lower():
             return LLMError(tr("assistant.no_model"))
         if "context" in detail.lower() and ("length" in detail.lower() or "size" in detail.lower()):
-            return LLMError(tr("assistant.too_long"))
+            return LLMError(tr("engine.too_long" if self._engine else "assistant.too_long"))
         return LLMError(tr("assistant.refused", error=detail))

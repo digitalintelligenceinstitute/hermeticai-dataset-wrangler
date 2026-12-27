@@ -13,6 +13,8 @@ from abc import ABC, abstractmethod
 from functools import lru_cache
 from typing import Any
 
+from dataset_wrangler.core.downloads import missing_bytes
+
 
 class ImputeBackendError(RuntimeError):
     """Raised when a backend is unavailable or fails."""
@@ -27,6 +29,11 @@ class ImputeBackend(ABC):
     @classmethod
     def is_available(cls) -> bool:
         return True
+
+    @classmethod
+    def download_bytes(cls, task: str) -> int:
+        """How much has to be fetched from the internet before the first use."""
+        return 0
 
     @abstractmethod
     def fit(self, X: Any, y: Any, task: str) -> None: ...
@@ -94,20 +101,26 @@ class GradientBoostingBackend(ImputeBackend):
         return self._model.predict(self._encode(X, fit=False))
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=1)  # one checkpoint takes 6.6 GB of memory
 def _load_tabfm_weights(model_type: str) -> Any:
     """Load (and cache) the TabFM checkpoint for a task.
 
     Weights come from the Hugging Face Hub on first use and are then cached on disk by
     ``huggingface_hub``; this in-process cache additionally avoids re-loading them into memory for
-    every imputed column. Both `pytorch` and `jax` release modules expose the same ``load()``.
+    every imputed column.
     """
     import tabfm
 
     # The release modules are re-exported onto the package namespace rather than importable as
     # ``tabfm.<name>`` submodules, so reach them by attribute. Prefer the PyTorch build (the one we
     # depend on); fall back to JAX if that is what the user installed.
-    module = getattr(tabfm, "tabfm_v1_0_0_pytorch", None) or getattr(tabfm, "tabfm_v1_0_0_jax", None)
+    module = getattr(tabfm, "tabfm_v1_0_0_pytorch", None)
+    if module is not None:
+        # By default the weights are converted to bfloat16. Most desktop processors have to emulate
+        # that: the same predictions took 23 s instead of 5 s. ``use_cache`` would keep a second
+        # reference to the weights, so that they could never be freed.
+        return module.load(model_type=model_type, dtype=None, use_cache=False)
+    module = getattr(tabfm, "tabfm_v1_0_0_jax", None)
     if module is None:  # pragma: no cover - environment dependent
         raise ImputeBackendError(
             "TabFM is installed but neither its PyTorch nor its JAX backend is available. "
@@ -129,10 +142,10 @@ class TabFMBackend(ImputeBackend):
     name = "tabfm"
     label = "TabFM foundation model"
 
-    #: TabFM's own default is 32 in-context estimators. On CPU that costs ~46x the runtime for no
-    #: measurable accuracy gain in our benchmarks (300-row context, 52 predictions: 8s @1 estimator
-    #: vs 389s @32, MAE flat at ~224 — the data's noise floor). A small ensemble keeps interactive
-    #: imputation practical while retaining some averaging on harder datasets.
+    #: TabFM's own default is 32 in-context estimators. The runtime grows with their number, and in
+    #: our benchmarks the accuracy did not (mean absolute error 45.2 @1 and 45.1 @4 on 381 rows of
+    #: scikit-learn's diabetes study). A small ensemble keeps interactive imputation practical while
+    #: retaining some averaging on harder datasets.
     DEFAULT_ESTIMATORS = 4
     #: Cap on rows fed as in-context examples; guards against pathological runtimes on big data.
     DEFAULT_MAX_CONTEXT_ROWS = 1000
@@ -146,6 +159,11 @@ class TabFMBackend(ImputeBackend):
     @classmethod
     def is_available(cls) -> bool:
         return importlib.util.find_spec("tabfm") is not None
+
+    @classmethod
+    def download_bytes(cls, task: str) -> int:
+        return missing_bytes("google/tabfm-1.0.0-pytorch", f"{task}/model.safetensors",
+                             6_600_000_000)
 
     def _load(self, task: str):
         try:
@@ -189,6 +207,12 @@ def get_backend(name: str) -> ImputeBackend:
     if not cls.is_available():
         raise ImputeBackendError(f"Backend {name!r} is not available (missing dependency).")
     return cls()
+
+
+def download_bytes(name: str, task: str) -> int:
+    """How much the backend has to fetch from the internet before its first use."""
+    cls = _BACKENDS.get(name)
+    return cls.download_bytes(task) if cls is not None and cls.is_available() else 0
 
 
 def available_backends() -> list[dict[str, Any]]:

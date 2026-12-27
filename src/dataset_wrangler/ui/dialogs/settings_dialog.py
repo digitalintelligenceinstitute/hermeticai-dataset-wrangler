@@ -1,21 +1,25 @@
-"""Settings dialog: language, confirmation of changes, and the local AI server."""
+"""Settings dialog: language, confirmation of changes, and which local model answers."""
 
 from __future__ import annotations
 
+import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import QThreadPool
+from PySide6.QtCore import Qt, QThreadPool
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -23,9 +27,19 @@ from PySide6.QtWidgets import (
 from dataset_wrangler.core.config import AppSettings, LLMSettings
 from dataset_wrangler.core.i18n import available_languages, tr
 from dataset_wrangler.core.llm import LLMClient, is_local_address
+from dataset_wrangler.core.llm.local_engine import (
+    LocalModel,
+    find_engine,
+    find_models,
+    suggested_model,
+)
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
 
 _LANGUAGE_NAMES = {"en": "English", "tr": "Türkçe"}
+
+
+def _label(model: LocalModel) -> str:
+    return f"{model.name}  ({model.size / 1e9:.1f} GB)"
 
 
 class SettingsDialog(QDialog):
@@ -34,6 +48,9 @@ class SettingsDialog(QDialog):
     def __init__(self, settings: AppSettings, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._llm = settings.llm
+        self._engine_file = settings.llm.engine_file
+        self._trial: LLMClient | None = None  # a model being tried out
+        self._searching = True  # for downloaded models
         self.setWindowTitle(tr("settings.title"))
         self.setMinimumWidth(520)
         layout = QVBoxLayout(self)
@@ -52,31 +69,34 @@ class SettingsDialog(QDialog):
         layout.addLayout(general)
 
         box = QGroupBox(tr("settings.ai"))
-        form = QFormLayout(box)
+        inside = QVBoxLayout(box)
         self._enabled = QCheckBox(tr("settings.ai_enabled"))
         self._enabled.setChecked(settings.llm.enabled)
-        form.addRow(self._enabled)
-        self._url = QLineEdit(settings.llm.base_url)
-        self._url.textChanged.connect(self._check_address)
-        form.addRow(tr("settings.ai_url"), self._url)
-        self._model = QComboBox()
-        self._model.setEditable(True)
-        self._model.addItem(settings.llm.model)
-        self._model.lineEdit().setPlaceholderText(tr("settings.ai_model_hint"))
-        form.addRow(tr("settings.ai_model"), self._model)
+        self._enabled.toggled.connect(self._check)
+        inside.addWidget(self._enabled)
+        self._where = QComboBox()
+        self._where.addItem(tr("settings.ai_in_app"), True)
+        self._where.addItem(tr("settings.ai_on_server"), False)
+        self._where.setCurrentIndex(self._where.findData(settings.llm.run_in_app))
+        self._pages = QStackedWidget()
+        self._pages.addWidget(self._build_own_page())
+        self._pages.addWidget(self._build_server_page())
+        self._pages.setCurrentIndex(self._where.currentIndex())
+        self._where.currentIndexChanged.connect(self._pages.setCurrentIndex)
+        self._where.currentIndexChanged.connect(self._check)
+        where = QFormLayout()
+        where.addRow(tr("settings.ai_where"), self._where)
+        inside.addLayout(where)
+        inside.addWidget(self._pages)
         row = QHBoxLayout()
         self._test = QPushButton(tr("settings.ai_test"))
-        self._test.clicked.connect(self._test_connection)
+        self._test.clicked.connect(self._try_out)
         row.addWidget(self._test)
         row.addStretch(1)
-        form.addRow(row)
+        inside.addLayout(row)
         self._status = QLabel()
         self._status.setWordWrap(True)
-        form.addRow(self._status)
-        self._warning = QLabel(tr("settings.ai_remote"))
-        self._warning.setWordWrap(True)
-        self._warning.setStyleSheet("color: #dd6b20;")
-        form.addRow(self._warning)
+        inside.addWidget(self._status)
         layout.addWidget(box)
 
         buttons = QDialogButtonBox(
@@ -88,7 +108,48 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         self._ok = buttons.button(QDialogButtonBox.StandardButton.Ok)
         layout.addWidget(buttons)
-        self._check_address()
+        self._check()
+        self._look_for_models()
+
+    def _build_own_page(self) -> QWidget:
+        """Choosing a downloaded model that the program runs itself."""
+        page = QWidget()
+        form = QFormLayout(page)
+        form.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        self._file = QComboBox()
+        self._file.currentIndexChanged.connect(self._check)
+        row.addWidget(self._file, stretch=1)
+        other = QPushButton(tr("settings.ai_browse"))
+        other.clicked.connect(self._choose_model)
+        row.addWidget(other)
+        form.addRow(tr("settings.ai_model"), row)
+        self._own_hint = QLabel(tr("settings.ai_in_app_hint"))
+        self._own_hint.setWordWrap(True)
+        form.addRow(self._own_hint)
+        self._find_engine = QPushButton(tr("settings.ai_find_engine"))
+        self._find_engine.clicked.connect(self._choose_engine)
+        form.addRow(self._find_engine)
+        return page
+
+    def _build_server_page(self) -> QWidget:
+        """The address of a server that another program runs."""
+        page = QWidget()
+        form = QFormLayout(page)
+        form.setContentsMargins(0, 0, 0, 0)
+        self._url = QLineEdit(self._llm.base_url)
+        self._url.textChanged.connect(self._check)
+        form.addRow(tr("settings.ai_url"), self._url)
+        self._model = QComboBox()
+        self._model.setEditable(True)
+        self._model.addItem(self._llm.model)
+        self._model.lineEdit().setPlaceholderText(tr("settings.ai_model_hint"))
+        form.addRow(tr("settings.ai_model"), self._model)
+        self._warning = QLabel(tr("settings.ai_remote"))
+        self._warning.setWordWrap(True)
+        self._warning.setStyleSheet("color: #dd6b20;")
+        form.addRow(self._warning)
+        return page
 
     # -- result ---------------------------------------------------------------------------
 
@@ -96,19 +157,120 @@ class SettingsDialog(QDialog):
         settings.ui.language = self._language.currentData()
         settings.ui.confirm_steps = self._confirm.currentData()
         settings.llm.enabled = self._enabled.isChecked()
+        settings.llm.run_in_app = self._where.currentData()
+        settings.llm.model_file = self._file.currentData() or ""
+        settings.llm.engine_file = self._engine_file
         settings.llm.base_url = self._url.text().strip()
         settings.llm.model = self._model.currentText().strip()
 
-    # -- AI server ------------------------------------------------------------------------
+    def done(self, result: int) -> None:
+        if self._trial is not None:
+            self._trial.close()
+        super().done(result)
 
-    def _check_address(self) -> None:
+    # -- checking and trying out ----------------------------------------------------------
+
+    def _check(self) -> None:
+        """Allow saving and trying only what can work, and say what is missing."""
         url = self._url.text().strip()
         parts = urlsplit(url)
-        valid = parts.scheme in ("http", "https") and bool(parts.hostname)
-        self._ok.setEnabled(valid)
-        self._test.setEnabled(valid)
-        self._warning.setVisible(valid and not is_local_address(url))
-        self._status.setText("" if valid else tr("settings.ai_bad_url"))
+        address = parts.scheme in ("http", "https") and bool(parts.hostname)
+        self._warning.setVisible(address and not is_local_address(url))
+        if self._where.currentData():
+            engine = bool(self._engine_file or find_engine())
+            self._find_engine.setVisible(not engine)
+            valid = engine and bool(self._file.currentData())
+            problem = "settings.ai_no_model" if engine else "engine.not_found"
+            if engine and self._searching:
+                problem = "settings.ai_searching"
+        else:
+            valid, problem = address, "settings.ai_bad_url"
+        self._ok.setEnabled(valid or not self._enabled.isChecked())
+        self._test.setEnabled(valid and self._trial is None)
+        self._status.setText("" if valid else tr(problem))
+
+    def _try_out(self) -> None:
+        if self._where.currentData():
+            self._try_model()
+        else:
+            self._test_connection()
+
+    # -- a model the program runs ---------------------------------------------------------
+
+    def _look_for_models(self) -> None:
+        saved = self._llm.model_file
+        if saved:
+            self._add_model(Path(saved))
+
+        def found(models: list[LocalModel]) -> None:
+            self._searching = False
+            chosen = self._file.currentData()
+            self._file.blockSignals(True)
+            for model in models:
+                if self._file.findData(str(model.path)) < 0:
+                    self._add_model(model.path, model)
+                else:
+                    self._file.setItemText(self._file.findData(str(model.path)), _label(model))
+            suggested = suggested_model(models)
+            if not chosen and suggested:
+                chosen = str(suggested.path)
+            self._file.setCurrentIndex(self._file.findData(chosen))
+            self._file.blockSignals(False)
+            self._check()
+
+        worker = CallableWorker(find_models)
+        worker.signals.finished.connect(found)
+        run_worker(worker, QThreadPool.globalInstance())
+
+    def _add_model(self, path: Path, model: LocalModel | None = None) -> None:
+        if self._file.findData(str(path)) < 0:
+            self._file.addItem(_label(model) if model else path.stem, str(path))
+            self._file.setItemData(self._file.count() - 1, str(path), Qt.ItemDataRole.ToolTipRole)
+
+    def _choose_model(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("settings.ai_browse_title"), "", tr("settings.ai_gguf") + " (*.gguf)"
+        )
+        if path:
+            self._add_model(Path(path))
+            self._file.setCurrentIndex(self._file.findData(str(Path(path))))
+
+    def _choose_engine(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, tr("settings.ai_find_engine"), "",
+                                              "llama-server (llama-server*)")
+        if path:
+            self._engine_file = path
+            self._check()
+
+    def _try_model(self) -> None:
+        """Load the chosen model, let it say something, and free the memory again."""
+        client = LLMClient(LLMSettings(
+            run_in_app=True, model_file=self._file.currentData(), engine_file=self._engine_file
+        ))
+        self._trial = client
+        self._test.setEnabled(False)
+        self._status.setText(tr("settings.ai_loading"))
+
+        def answer() -> float:
+            started = time.perf_counter()
+            try:
+                client.chat([{"role": "user", "content": "Say OK."}], think=False)
+            finally:
+                client.close()
+            return time.perf_counter() - started
+
+        def show(text: str) -> None:
+            self._trial = None
+            self._check()
+            self._status.setText(text)
+
+        worker = CallableWorker(answer)
+        worker.signals.finished.connect(
+            lambda seconds: show(tr("settings.ai_model_ok", s=f"{seconds:.0f}")))
+        worker.signals.failed.connect(show)
+        run_worker(worker, QThreadPool.globalInstance())
+
+    # -- a server somebody else runs ------------------------------------------------------
 
     def _test_connection(self) -> None:
         self._status.setText(tr("settings.ai_testing"))

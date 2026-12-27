@@ -18,7 +18,12 @@ import polars as pl
 from dataset_wrangler.core import parsing
 from dataset_wrangler.core.engine.dataset import Dataset
 from dataset_wrangler.core.i18n import term, tr
-from dataset_wrangler.core.quality.text_clustering import DEFAULT_MODEL, cluster_texts, fingerprint
+from dataset_wrangler.core.quality.text_clustering import (
+    DEFAULT_MODEL,
+    cluster_texts,
+    download_bytes,
+    fingerprint,
+)
 from dataset_wrangler.core.transform.base import Command, register_command
 
 # Temporary row-index column used to merge cluster ids back with a lazy join.
@@ -935,6 +940,9 @@ class TextClusterCommand(Command):
         # JSON keys are strings after serialisation; normalise to int cluster ids.
         self.labels = {int(k): v for k, v in labels.items()} if labels else None
         self._n_themes: int | None = None
+
+    def download_bytes(self, dataset: Dataset) -> int:
+        return download_bytes(self.model_name)
 
     def apply(self, dataset: Dataset) -> Dataset:
         indexed = dataset.frame.with_row_index(_TC_ROW_ID)

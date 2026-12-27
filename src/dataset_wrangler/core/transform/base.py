@@ -76,6 +76,10 @@ class Command(ABC):
     def describe(self) -> str:
         """One-line, human-readable summary for the History panel."""
 
+    def download_bytes(self, dataset: Dataset) -> int:
+        """How much this command would first have to fetch from the internet (nearly always 0)."""
+        return 0
+
     # -- code generation ------------------------------------------------------------------
 
     @abstractmethod

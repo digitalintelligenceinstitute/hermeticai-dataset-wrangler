@@ -73,6 +73,7 @@ from dataset_wrangler.ui.dialogs import (
     StepDialog,
     UnpivotDialog,
     ValidationDialog,
+    allow_download,
     effects,
     needs_import_dialog,
 )
@@ -563,6 +564,10 @@ class MainWindow(QMainWindow):
         if self.session.dataset is None:
             report(False, tr("assistant.no_dataset"))
             return
+        download = sum(command.download_bytes(self.session.dataset) for command in commands)
+        if not allow_download(download, self):
+            report(False, "")
+            return
 
         def done(steps: list[Prepared]) -> None:
             if not self._confirm(steps, review):
@@ -579,10 +584,11 @@ class MainWindow(QMainWindow):
             report(True, "")
 
         heavy = any(command.heavy for command in commands)
+        message = "status.working_model" if heavy else "status.working"
         started = self._run(
             lambda: self.session.prepare_all(commands),
             done,
-            message=tr("status.working_model" if heavy else "status.working"),
+            message=tr("status.downloading" if download else message),
             failed=lambda error: report(False, error),
         )
         if not started:
@@ -749,7 +755,9 @@ class MainWindow(QMainWindow):
         ui.window_geometry = self.saveGeometry().toBase64().data().decode()
         ui.window_state = self.saveState().toBase64().data().decode()
         save_settings(self.session.settings)
-        # Let in-flight workers finish before the widgets are torn down.
+        # Let in-flight workers finish before the widgets are torn down; one that waits for a model
+        # run by the program ends as soon as the model does.
+        self.session.close()
         self._pool.waitForDone(3000)
         super().closeEvent(event)
 

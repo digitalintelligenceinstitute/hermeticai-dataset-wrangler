@@ -108,10 +108,12 @@ choose <b>File → Apply saved steps…</b>: all steps of the YAML file run, or 
 fit.</p>
 
 <h3 style="color:{heading}">The AI assistant</h3>
-<p>The <b>AI Assistant</b> panel connects to a local LLM (e.g. LM Studio at
-<code>http://127.0.0.1:1234</code>). It <i>proposes</i> changes with rationale and risks — nothing
-is applied until you click <b>Apply</b>. Load a model there first, with a context length of 8,192 or
-more. An answer can take half a minute or longer; <b>Stop</b> ends the wait.</p>
+<p>The <b>AI Assistant</b> panel uses a language model on your own computer. In <b>File →
+Settings</b>, choose <b>This program</b> and a model you have downloaded (for example with LM Studio,
+which does not have to be open), or connect to a running server such as LM Studio or Ollama; load a
+model there with a context length of 8,192 or more. The assistant <i>proposes</i> changes with
+rationale and risks — nothing is applied until you click <b>Apply</b>. An answer can take half a
+minute or longer; <b>Stop</b> ends the wait.</p>
 
 <h3 style="color:{heading}">Appearance</h3>
 <p>Use the <b>View</b> menu to switch <b>theme</b> (Dark / Light) and <b>font size</b>, and to
@@ -181,10 +183,12 @@ yılın verisi geldiğinde dosyayı açıp <b>Dosya → Kayıtlı adımları uyg
 adımların hepsi uygulanır, biri uymuyorsa hiçbiri uygulanmaz.</p>
 
 <h3 style="color:{heading}">Yapay zekâ asistanı</h3>
-<p><b>Yapay Zekâ Asistanı</b> paneli yerel bir LLM'e bağlanır (ör. LM Studio,
-<code>http://127.0.0.1:1234</code>). Değişiklikleri gerekçe ve risklerle <i>önerir</i>; siz
-<b>Uygula</b>'ya basana kadar hiçbir şey uygulanmaz. Önce orada bir model yükleyin; bağlam uzunluğu en
-az 8192 olsun. Yanıt yarım dakika ya da daha uzun sürebilir; <b>Durdur</b> beklemeyi bitirir.</p>
+<p><b>Yapay Zekâ Asistanı</b> paneli kendi bilgisayarınızdaki bir dil modelini kullanır. <b>Dosya →
+Ayarlar</b> bölümünde <b>Bu uygulama</b>'yı ve indirdiğiniz bir modeli seçin (örneğin LM Studio ile
+indirdiğiniz; LM Studio'nun açık olması gerekmez) ya da LM Studio, Ollama gibi çalışan bir sunucuya
+bağlanın; orada modeli en az 8192 bağlam uzunluğuyla yükleyin. Asistan değişiklikleri gerekçe ve
+risklerle <i>önerir</i>; siz <b>Uygula</b>'ya basana kadar hiçbir şey uygulanmaz. Yanıt yarım dakika
+ya da daha uzun sürebilir; <b>Durdur</b> beklemeyi bitirir.</p>
 
 <h3 style="color:{heading}">Görünüm</h3>
 <p><b>Görünüm</b> menüsünden <b>tema</b> (Koyu / Açık) ve <b>yazı boyutu</b> değiştirebilir, panelleri

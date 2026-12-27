@@ -60,7 +60,7 @@ own machine.
 | **Validation & quality score** | A 0–100 data-quality score (completeness · uniqueness · consistency · validity) with a letter grade; a local, Polars-native expectations engine (not-null, unique, in-range, in-set, regex, type, max-missing) with auto-suggested rules and YAML schema export/import |
 | **Codebook / data dictionary** | Auto-generated from the profile + SPSS/Stata variable & value labels; optional AI enrichment (plain-language meaning + measurement level); export to Markdown, HTML, JSON, or APA-style codebook |
 | **Reproducibility** | Undo/redo history, export to Polars script, pandas script, or YAML pipeline; **File → Apply saved steps…** runs a YAML pipeline on new data, all steps or none |
-| **AI assistant** | Natural-language requests → previewed, approvable command proposals; local LM Studio / Ollama / vLLM endpoint |
+| **AI assistant** | Natural-language requests → previewed, approvable command proposals. The app runs a model you have already downloaded by itself, or connects to a local LM Studio / Ollama / vLLM server |
 
 See [the roadmap](#development-roadmap) for what comes next (outlier detection, visualization,
 codebook/data-dictionary generation, encoding transforms, and more).
@@ -86,7 +86,7 @@ dependency and is fully unit-tested; the UI talks to it through a single `Sessio
 │  transform/  Command classes (apply · describe · codegen · serialise)     │
 │  history/    History (undo/redo) + pipeline (de)serialisation             │
 │  codegen/    Command list → Polars/pandas script · YAML                   │
-│  llm/        LLMClient (OpenAI-compatible) · Assistant (propose-only)     │
+│  llm/        LLMClient · LocalEngine · Assistant (propose-only)           │
 │  profiling/quality flags · i18n/ · config/                                │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
@@ -129,7 +129,7 @@ dataset-wrangler/
 │   │   ├── impute/                # AI imputation: backends (HGB, TabFM) · lazy imputer
 │   │   ├── quality/               # outliers · fuzzy clustering · temporal · score · text_clustering
 │   │   ├── viz/                   # plotnine builders · APA theme · export (PNG/PDF/SVG/PGF + LaTeX)
-│   │   └── llm/                   # client · prompts · assistant
+│   │   └── llm/                   # client · local_engine · prompts · assistant
 │   ├── ui/                        # PySide6
 │   │   ├── main_window.py
 │   │   ├── theme.py               # HermeticAI / DII palette, QSS, logo helpers
@@ -158,9 +158,9 @@ dataset-wrangler/
 | Fuzzy matching | **RapidFuzz** | Fast detection of category/spelling variants. |
 | Charts | **plotnine** (ggplot2 grammar) | Static, publication-ready figures with a consistent APA theme; native matplotlib canvas (no web engine); vector export to PDF/SVG and **PGF** plus LaTeX `figure` snippets. Chosen over Plotly/QWebEngineView, whose interactive HTML suits dashboards, not papers. |
 | Validation | **native Polars engine** | A small expectations engine built on Polars rather than pulling in Great Expectations (heavy, cloud-leaning) or Pandera. Keeps the app fully local and dependency-light while covering the same schema checks; schemas serialize to YAML. |
-| AI imputation | **scikit-learn HGB** + **TabFM** (both bundled) | Gradient boosting handles missing feature values natively and is instant; [TabFM](https://github.com/google-research/tabfm) adds zero-shot foundation-model imputation. TabFM's PyTorch backend reuses the torch that sentence-transformers already brings, so it costs ~1 MB. We ship a 4-estimator ensemble instead of its default 32: measured 8s vs 389s on CPU for identical accuracy (see §Performance notes). |
+| AI imputation | **scikit-learn HGB** + **TabFM** (both bundled) | Gradient boosting handles missing feature values natively and is instant; [TabFM](https://github.com/google-research/tabfm) adds zero-shot foundation-model imputation. TabFM's PyTorch backend reuses the torch that sentence-transformers already brings, so it costs ~1 MB. We ship a 4-estimator ensemble instead of its default 32, which costs eight times as much for no measured gain in accuracy (see §Performance notes). |
 | Free-text clustering | **sentence-transformers + UMAP + HDBSCAN** (bundled) | The standard local embed-→-reduce-→-density-cluster stack; HDBSCAN's noise label (`-1`) fits messy survey text. Bundled so open-ended answers work out of the box, but **lazily imported**, so startup never pays for torch unless you cluster. |
-| LLM | **openai client → local server** | LM Studio/Ollama/vLLM all speak the OpenAI API; configurable, offline. |
+| LLM | **openai client → local server** | llama.cpp's `llama-server` (started by the app) and LM Studio/Ollama/vLLM all speak the OpenAI API; configurable, offline. |
 | Config | **pydantic-settings + YAML** | Typed, human-editable settings. |
 | Packaging | **PyInstaller** (+ optional Inno Setup) | One-file Windows executable. |
 
@@ -238,9 +238,10 @@ disk:
 | **Total** | **~2.5 GB** | |
 
 Models are **not** bundled: the embedding model (~470 MB) and the TabFM checkpoint download once
-from the Hugging Face Hub on first use, then live in the local HF cache. That first download is the
-only time the app touches the network besides your own LLM server — **your data still never leaves
-the machine**.
+from the Hugging Face Hub on first use, then live in the local HF cache. The app asks before it
+downloads anything (TabFM: 6.6 GB for numeric columns and another 6.6 GB for categories). That first
+download is the only time the app touches the network besides your own LLM server — **your data still
+never leaves the machine**.
 
 If you want a lean install, dropping `sentence-transformers`/`umap-learn`/`hdbscan`/`tabfm` from
 `dependencies` removes ~900 MB; the code degrades gracefully (the Quality panel greys those
@@ -248,11 +249,23 @@ sections out and tells the user what to install).
 
 ### Choosing a local model
 
-Tried in LM Studio 0.4.30 with eleven Turkish requests (merge city spellings, code answers, build a
-scale score, filter, group, split, dates …): in the last full run **Gemma 4 E4B** and **Qwen 3.5 9B**
-each got all ten requested changes right and answered the question correctly. That is one small
-dataset and answers vary, so do look at the preview. Load the model with a **context length of
-8,192** or more: the instructions take about 2,000 tokens, a table with 60 columns 3,000 more.
+**File → Settings** offers two ways:
+
+- **This program** runs a downloaded GGUF model itself; no other program has to be open. It uses the
+  `llama-server` that comes with LM Studio (0.4 or newer, only installed, not running) or one on the
+  `PATH`, and lists the chat models in LM Studio's folder and in the Hugging Face cache. The model is
+  loaded with the first question, listens on this computer only, behind a random key, gives its
+  memory back after ten minutes without a question, and ends with the app, even if the app crashes
+  (on Windows).
+- **LM Studio, Ollama or another server** connects to a server that is already running. Load the
+  model there with a **context length of 8,192** or more: the instructions take about 2,000 tokens, a
+  table with 60 columns 3,000 more.
+
+Tried both ways with eleven Turkish requests (merge city spellings, code answers, build a scale
+score, filter, group, split, dates …): in the last full runs **Gemma 4 E4B** and **Qwen 3.5 9B** (Q4,
+5–6 GB) each got all ten requested changes right and answered the question correctly. Run by the app
+on an RTX 4070 Ti SUPER, an answer took 2–11 s with Gemma and 4–21 s with Qwen; loading took 3–4 s.
+That is one small dataset and answers vary, so do look at the preview.
 
 ### Performance notes
 
@@ -262,10 +275,17 @@ dataset and answers vary, so do look at the preview. Load the model with a **con
 - **Clustering model.** On 100 Turkish answers about five topics, the multilingual default put about
   nine in ten clustered answers into the right theme; the English-only `all-MiniLM-L6-v2` did no
   better than chance.
-- **TabFM ensemble size.** TabFM defaults to `n_estimators=32`. Measured on CPU (300-row context,
-  52 predictions): 8.4 s @ 1 estimator vs **389 s @ 32**, with mean absolute error flat at ~224
-  either way — the ensemble bought nothing because the data was already at its noise floor. We
-  therefore ship `n_estimators=4` plus a 1000-row context cap. Raise
+- **TabFM number format.** TabFM converts its weights to bfloat16, which most desktop processors have
+  to emulate. On an i9-13900K, filling 61 values from 381 rows took 86–101 s in the app; with the
+  weights left as float32 the same predictions take 9 s, plus about 10 s to load the model once. The
+  filled values differ by 0.2 on average (their standard deviation is 49). The model needs about
+  7 GB of memory while the app is open.
+- **TabFM accuracy.** With known values hidden, the mean absolute error on scikit-learn's diabetes
+  study was 45.1 with TabFM, 51.9 with gradient boosting and 70.7 with the mean. On its wine data,
+  88 % and 90 % of 50 hidden categories were right: TabFM is not always the better choice.
+- **TabFM ensemble size.** TabFM defaults to `n_estimators=32`, and the runtime grows with the number.
+  The error was 45.2 with one and 45.1 with four, so we ship `n_estimators=4` plus a 1000-row context
+  cap. From 1,000 rows, each estimator took 5 s for 100 gaps and 20 s for 3,000. Raise
   `TabFMBackend.DEFAULT_ESTIMATORS` if your data rewards more averaging.
 - **Heavy commands run off-thread.** `AIImpute` and `TextClusterCommand` are marked
   `heavy = True`, so the window stays responsive with a wait cursor while the model runs.
@@ -290,6 +310,7 @@ dataset and answers vary, so do look at the preview. Load the model with a **con
 - **The assistant is tested without a model** — `tests/test_local_model.py` replays replies and errors
   recorded from LM Studio with Gemma 4 E4B and Qwen 3.5 9B through a small local server: unescaped
   quotes, broken-off answers, misquoted values, no model loaded, context too small.
+  `tests/test_local_engine.py` starts, crashes and stops a small stand-in for `llama-server`.
 
 ---
 
@@ -439,7 +460,7 @@ flowchart LR
         FS[("Local files<br/>CSV · Parquet · SPSS · …")]
         UI --> POOL --> CORE --> ENGINE --> FS
     end
-    LLM["Local LLM server<br/>LM Studio / Ollama / vLLM<br/>127.0.0.1:1234/v1"]
+    LLM["Local LLM server<br/>llama-server started by the app,<br/>or LM Studio / Ollama / vLLM"]
     CORE -. "OpenAI-compatible HTTP<br/>(loopback only, optional)" .-> LLM
 ```
 
@@ -471,7 +492,7 @@ flowchart TB
         VAL["validation/<br/>expectations engine"]
         BOOK["codebook/<br/>dictionary · APA · enrich"]
         VIZ["viz/<br/>plotnine builders · export"]
-        LLMP["llm/<br/>client · prompts · assistant"]
+        LLMP["llm/<br/>client · local_engine · prompts · assistant"]
         CFG["config · i18n"]
     end
     MW --> SESS
@@ -735,7 +756,7 @@ Qt's rule — *touch widgets only on the GUI thread* — is enforced by construc
 | Text | `sentence-transformers` · `umap-learn` · `hdbscan` (+ `torch`) | embed → reduce → density-cluster open-ended answers |
 | Foundation model | [`tabfm`](https://github.com/google-research/tabfm) (direct git ref, `[pytorch]`) | zero-shot in-context tabular imputation; reuses the bundled torch |
 | Charts | `plotnine` · `matplotlib` · `mizani` | grammar-of-graphics, APA theme, PNG/PDF/SVG/**PGF** export |
-| LLM | `openai` (pointed at loopback) · `httpx` | OpenAI-compatible client for LM Studio / Ollama / vLLM |
+| LLM | `openai` (pointed at loopback) · `httpx` | OpenAI-compatible client for `llama-server`, LM Studio, Ollama, vLLM |
 | Config / contracts | `pydantic` · `pydantic-settings` · `PyYAML` | typed settings, YAML pipelines & validation schemas |
 | GUI | `PySide6` (+ `QtSvg`) | widgets, QSS theming, SVG brand mark, offscreen testing |
 | Build / test | `pytest` · `pyinstaller` · `Pillow` | headless suite, one-file `.exe`, icon generation |

@@ -1,4 +1,4 @@
-"""Local LLM integration (OpenAI-compatible; targets LM Studio / Ollama / vLLM).
+"""Local LLM integration: a model this program runs itself, or an OpenAI-compatible server.
 
 The assistant is *advisory*: it can answer questions about the data and it can **propose**
 transformation commands, but it never applies anything itself. Proposed commands are handed back
@@ -7,13 +7,8 @@ data change auditable and reproducible — a hard requirement for research use.
 """
 
 from dataset_wrangler.core.llm.assistant import Assistant, AssistantReply, ProposedCommand
-from dataset_wrangler.core.llm.client import (
-    LLMCancelled,
-    LLMClient,
-    LLMConnectionError,
-    LLMError,
-    is_local_address,
-)
+from dataset_wrangler.core.llm.client import LLMClient, is_local_address
+from dataset_wrangler.core.llm.errors import LLMCancelled, LLMConnectionError, LLMError
 
 __all__ = [
     "Assistant",

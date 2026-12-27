@@ -11,7 +11,8 @@ from typing import Any, ClassVar
 
 from dataset_wrangler.core.engine.dataset import Dataset
 from dataset_wrangler.core.i18n import tr
-from dataset_wrangler.core.impute.imputer import impute_column
+from dataset_wrangler.core.impute.backends import download_bytes
+from dataset_wrangler.core.impute.imputer import detect_task, impute_column
 from dataset_wrangler.core.transform.base import Command, register_command
 
 
@@ -55,6 +56,12 @@ class AIImpute(Command):
         )
         return dataset.with_frame(new_frame)
 
+    def download_bytes(self, dataset: Dataset) -> int:
+        if self.column not in dataset.columns:
+            return 0  # the step will say so itself
+        task = self.task or detect_task(dataset.dtype_of(self.column))
+        return download_bytes(self.backend, task)
+
     def describe(self) -> str:
         return tr("step.ai_impute", column=self.column, backend=self.backend)
 
@@ -82,7 +89,7 @@ class AIImpute(Command):
             lines += [
                 "import tabfm",
                 "_weights = tabfm.tabfm_v1_0_0_pytorch.load("
-                "model_type='regression' if _numeric else 'classification')",
+                "model_type='regression' if _numeric else 'classification', dtype=None)",
                 "_model = (tabfm.TabFMRegressor if _numeric else tabfm.TabFMClassifier)("
                 "_weights, n_estimators=4, max_num_rows=1000, random_state=0)",
             ]

@@ -7,6 +7,7 @@ import pytest
 
 from dataset_wrangler.core.engine import Dataset
 from dataset_wrangler.core.impute import ImputeError, available_backends, impute_column
+from dataset_wrangler.core.impute import backends
 from dataset_wrangler.core.impute.backends import ImputeBackendError, get_backend
 from dataset_wrangler.core.impute.imputer import detect_task
 from dataset_wrangler.core.transform.base import command_from_dict
@@ -28,6 +29,21 @@ def holey() -> Dataset:
         pl.when(pl.int_range(pl.len()) % 7 == 0).then(None).otherwise(pl.col("gender")).alias("gender"),
     )
     return Dataset.from_frame(df.lazy(), name="holey")
+
+
+def test_tabfm_runs_in_a_format_the_processor_knows(monkeypatch) -> None:
+    """bfloat16, its default, is emulated on most desktop processors and took five times as long."""
+    import tabfm
+
+    calls = []
+    monkeypatch.setattr(tabfm.tabfm_v1_0_0_pytorch, "load", lambda **k: calls.append(k) or "weights")
+    backends._load_tabfm_weights.cache_clear()
+    try:
+        assert backends._load_tabfm_weights("regression") == "weights"
+    finally:
+        backends._load_tabfm_weights.cache_clear()
+    assert calls == [{"model_type": "regression", "dtype": None, "use_cache": False}]
+    assert "dtype=None" in AIImpute("a", "tabfm").to_polars()  # the script gives the same values
 
 
 def test_both_backends_ship_by_default() -> None:

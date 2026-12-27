@@ -29,9 +29,14 @@ CONFIG_PATH = user_config_dir() / "settings.yaml"
 
 
 class LLMSettings(BaseModel):
-    """Connection settings for a local, OpenAI-compatible LLM server (e.g. LM Studio, Ollama)."""
+    """Which local model answers, and where it runs."""
 
     enabled: bool = True
+    # True: this program runs ``model_file`` itself. False: it connects to a server that is already
+    # running (e.g. LM Studio, Ollama) at ``base_url``.
+    run_in_app: bool = False
+    model_file: str = ""   # a downloaded model in GGUF format
+    engine_file: str = ""  # llama-server; empty = the one that came with LM Studio or is on the PATH
     # LM Studio exposes an OpenAI-compatible API at /v1 on this address by default.
     base_url: str = "http://127.0.0.1:1234/v1"
     # LM Studio ignores the key but the OpenAI client requires a non-empty string.

@@ -17,8 +17,11 @@ import importlib.util
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import polars as pl
+
+from dataset_wrangler.core.downloads import missing_bytes
 
 # Covers Turkish and some 50 other languages (~470 MB, downloads once). On 100 Turkish answers about
 # five topics it put 9 in 10 clustered answers in the right theme; the English-only
@@ -50,6 +53,14 @@ def is_available() -> bool:
         importlib.util.find_spec(m) is not None
         for m in ("sentence_transformers", "umap", "hdbscan")
     )
+
+
+def download_bytes(model_name: str = DEFAULT_MODEL) -> int:
+    """How much has to be fetched from the internet before the first clustering."""
+    if Path(model_name).is_dir():
+        return 0
+    repo = model_name if "/" in model_name else f"sentence-transformers/{model_name}"
+    return missing_bytes(repo, "model.safetensors", 470_000_000)
 
 
 def cluster_texts(
