@@ -64,7 +64,7 @@
   "quality.similarity": "Similarity",
   "quality.merge_selected": "Merge selected",
   "quality.no_variants": "No likely variants found.",
-  "quality.variants_hint": "Checked clusters will be merged to their most frequent value.",
+  "quality.variants_hint": "Ticked spellings are merged into the name above them. Uncertain ones start unticked: check that they really mean the same thing.",
   "quality.text": "Text cleaning",
   "quality.datetime": "Numeric → date/time",
   "quality.as_date": "as date",
@@ -119,5 +119,9 @@
   "status.ready": "Ready",
   "status.working": "Working… (running model, please wait)",
   "error.open_failed": "Could not open file: {error}",
-  "error.unsupported_format": "Unsupported file format: {ext}"
+  "error.unsupported_format": "Unsupported file format: {ext}",
+  "quality.variant_check": "similar, please check",
+  "quality.canonical_hint": "Double-click to change the name the ticked spellings are merged into.",
+  "quality.turkish_case": "Turkish letter rules (I → ı, i → İ)",
+  "quality.turkish_case_hint": "Leave unticked to decide from the letters found in the column."
 }

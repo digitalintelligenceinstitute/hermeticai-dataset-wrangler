@@ -132,15 +132,16 @@ def bar_counts(dataset: Dataset, column: str, *, top: int = 30) -> Any:
             pl.col(column).cast(pl.String).fill_null(MISSING_LABEL).alias(column)
         )
         .group_by(column)
-        .agg(pl.len().alias("count"))
+        # A private name, because the column being counted may itself be called "count".
+        .agg(pl.len().alias("__n"))
         # Break count ties by name so the same data always yields the same chart.
-        .sort(["count", column], descending=[True, False])
+        .sort(["__n", column], descending=[True, False])
         .head(top)
         .collect()
     )
     order = counts.get_column(column).to_list()
     return (
-        pn.ggplot(counts, pn.aes(x=column, y="count"))
+        pn.ggplot(counts, pn.aes(x=column, y="__n"))
         + pn.geom_col(fill=_PRIMARY)
         # coord_flip puts limits[0] at the *bottom*, so reverse to get the largest bar on top.
         + pn.scale_x_discrete(limits=list(reversed(order)))

@@ -38,6 +38,10 @@ class DelimitedReader(DatasetReader):
             ignore_errors=bool(options.get("ignore_errors", False)),
             encoding=str(options.get("encoding", "utf8-lossy")),
         )
+        # Polars leaves a doubled quote inside a quoted header as it is (the values are fine).
+        escaped = {c: c.replace('""', '"') for c in lazy.collect_schema().names() if '""' in c}
+        if escaped:
+            lazy = lazy.rename(escaped)
         return Dataset.from_frame(lazy, name=_name_of(path), source_path=path)
 
 

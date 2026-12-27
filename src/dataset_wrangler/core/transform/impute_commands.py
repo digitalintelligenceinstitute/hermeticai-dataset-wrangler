@@ -38,8 +38,12 @@ class AIImpute(Command):
         self.feature_columns = list(feature_columns) if feature_columns else None
         self.task = task
         self.max_train_rows = max_train_rows
+        self._whole_numbers = False  # learned at apply time; only affects generated code
 
     def apply(self, dataset: Dataset) -> Dataset:
+        self._whole_numbers = (
+            self.column in dataset.columns and dataset.dtype_of(self.column).is_integer()
+        )
         new_frame, _ = impute_column(
             dataset,
             self.column,
@@ -53,48 +57,72 @@ class AIImpute(Command):
     def describe(self) -> str:
         return f"AI-impute missing values in '{self.column}' ({self.backend})"
 
-    # -- codegen: an approximate, self-documenting scikit-learn equivalent ----------------
+    # -- codegen: a standalone scikit-learn / TabFM equivalent of core.impute --------------
 
-    def _feature_expr(self, frame_var: str) -> str:
-        if self.feature_columns:
-            return repr(self.feature_columns)
-        return f"[c for c in {frame_var}.columns if c != {self.column!r}]"
+    def _fit_and_fill(self, pdf: str) -> str:
+        """Code that fills the gaps of ``self.column`` in the pandas frame named ``pdf``."""
+        t = repr(self.column)
+        features = (
+            repr(self.feature_columns) if self.feature_columns
+            else f"[c for c in {pdf}.columns if c != {t}]"
+        )
+        task = f"{self.task == 'regression'}" if self.task else (
+            f"pd.api.types.is_numeric_dtype({pdf}[{t}])"
+        )
+        lines = [
+            f"# Predict the missing values of {t} from the other columns ({self.backend}).",
+            "# On different data the model is fitted again, so the filled values will differ.",
+            f"_X = {pdf}[{features}].copy()",
+            f"_known = {pdf}[{t}].notna()",
+            f"_train = _known & (_known.cumsum() <= {self.max_train_rows})",
+            f"_numeric = {task}",
+        ]
+        if self.backend == "tabfm":
+            lines += [
+                "import tabfm",
+                "_weights = tabfm.tabfm_v1_0_0_pytorch.load("
+                "model_type='regression' if _numeric else 'classification')",
+                "_model = (tabfm.TabFMRegressor if _numeric else tabfm.TabFMClassifier)("
+                "_weights, n_estimators=4, max_num_rows=1000, random_state=0)",
+            ]
+        else:
+            lines += [
+                "from sklearn.ensemble import HistGradientBoostingClassifier, "
+                "HistGradientBoostingRegressor",
+                "from sklearn.preprocessing import OrdinalEncoder",
+                "_cat = list(_X.select_dtypes("
+                "include=['object', 'category', 'string', 'bool']).columns)",
+                "if _cat:",
+                "    _enc = OrdinalEncoder(handle_unknown='use_encoded_value', unknown_value=-1, "
+                "encoded_missing_value=-2)",
+                "    _enc.fit(_X.loc[_train, _cat].astype('object'))",
+                "    _codes = pd.DataFrame(_enc.transform(_X[_cat].astype('object')), "
+                "columns=_cat, index=_X.index)",
+                "    _X = _X.assign(**{_c: _codes[_c] for _c in _cat})",
+                "_X = _X.apply(pd.to_numeric, errors='coerce')",
+                "_model = (HistGradientBoostingRegressor if _numeric else "
+                "HistGradientBoostingClassifier)(random_state=0)",
+            ]
+        rounded = ".round(0)" if self._whole_numbers else ""
+        lines += [
+            "if not _known.all():",
+            f"    _model.fit(_X[_train], {pdf}.loc[_train, {t}])",
+            f"    {pdf}.loc[~_known, {t}] = _model.predict(_X[~_known]){rounded}",
+        ]
+        return "\n".join(lines)
 
     def to_polars(self, frame_var: str = "df") -> str:
+        t = repr(self.column)
         return (
-            f"# Model-based imputation of '{self.column}' (backend: {self.backend}).\n"
-            f"# Re-fitting on new data will produce data-dependent values.\n"
             f"import pandas as pd\n"
-            f"from sklearn.ensemble import HistGradientBoostingRegressor, "
-            f"HistGradientBoostingClassifier\n"
-            f"_feat = {self._feature_expr(frame_var)}\n"
-            f"_pdf = {frame_var}.select([{self.column!r}, *_feat]).to_pandas()\n"
-            f"_train = _pdf[_pdf[{self.column!r}].notna()]\n"
-            f"_miss = _pdf[_pdf[{self.column!r}].isna()]\n"
-            f"if len(_miss):\n"
-            f"    _num = _train[_feat].select_dtypes('number')\n"
-            f"    _M = (HistGradientBoostingClassifier() if _pdf[{self.column!r}].dtype==object "
-            f"else HistGradientBoostingRegressor())\n"
-            f"    _M.fit(_num, _train[{self.column!r}])\n"
-            f"    _pred = _M.predict(_miss[_feat].select_dtypes('number'))\n"
-            f"    # ... assign _pred back into the '{self.column}' nulls ...\n"
+            f"_pdf = {frame_var}.to_pandas()\n"
+            f"{self._fit_and_fill('_pdf')}\n"
+            f"{frame_var} = {frame_var}.with_columns(pl.from_pandas(_pdf[{t}])"
+            f".cast({frame_var}.schema[{t}], strict=False).alias({t}))"
         )
 
     def to_pandas(self, frame_var: str = "df") -> str:
-        return (
-            f"# Model-based imputation of '{self.column}' (backend: {self.backend}).\n"
-            f"from sklearn.ensemble import HistGradientBoostingRegressor, "
-            f"HistGradientBoostingClassifier\n"
-            f"_feat = {self.feature_columns!r} or [c for c in {frame_var}.columns "
-            f"if c != {self.column!r}]\n"
-            f"_mask = {frame_var}[{self.column!r}].isna()\n"
-            f"_M = (HistGradientBoostingClassifier() if {frame_var}[{self.column!r}].dtype==object "
-            f"else HistGradientBoostingRegressor())\n"
-            f"_M.fit({frame_var}.loc[~_mask, _feat].select_dtypes('number'), "
-            f"{frame_var}.loc[~_mask, {self.column!r}])\n"
-            f"{frame_var}.loc[_mask, {self.column!r}] = "
-            f"_M.predict({frame_var}.loc[_mask, _feat].select_dtypes('number'))"
-        )
+        return self._fit_and_fill(frame_var)
 
     def params(self) -> dict[str, Any]:
         return {

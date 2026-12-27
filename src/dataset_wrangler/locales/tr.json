@@ -64,7 +64,7 @@
   "quality.similarity": "Benzerlik",
   "quality.merge_selected": "Seçilenleri birleştir",
   "quality.no_variants": "Olası varyant bulunamadı.",
-  "quality.variants_hint": "İşaretli kümeler en sık görülen değere birleştirilir.",
+  "quality.variants_hint": "İşaretli yazımlar, üstlerindeki ada birleştirilir. Emin olunamayanlar işaretsiz gelir: gerçekten aynı anlama geldiklerini kontrol edin.",
   "quality.text": "Metin temizleme",
   "quality.datetime": "Sayısal → tarih/saat",
   "quality.as_date": "tarih olarak",
@@ -119,5 +119,9 @@
   "status.ready": "Hazır",
   "status.working": "Çalışıyor… (model yürütülüyor, lütfen bekleyin)",
   "error.open_failed": "Dosya açılamadı: {error}",
-  "error.unsupported_format": "Desteklenmeyen dosya biçimi: {ext}"
+  "error.unsupported_format": "Desteklenmeyen dosya biçimi: {ext}",
+  "quality.variant_check": "benzer, kontrol edin",
+  "quality.canonical_hint": "Birleştirilecek adı değiştirmek için çift tıklayın.",
+  "quality.turkish_case": "Türkçe harf kuralları (I → ı, i → İ)",
+  "quality.turkish_case_hint": "İşaretlemezseniz sütundaki harflere bakılarak karar verilir."
 }

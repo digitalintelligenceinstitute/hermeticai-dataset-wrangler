@@ -40,20 +40,21 @@ import pandas as pd
 INPUT_PATH = "input.csv"
 OUTPUT_PATH = "cleaned.parquet"
 
-df = pd.read_csv(INPUT_PATH)
+# Only blank cells are missing; words such as "NA" stay text, exactly as in the app.
+df = pd.read_csv(INPUT_PATH, keep_default_na=False, na_values=[""])
 '''
 
 
-def _indent_multiline(code: str) -> str:
-    """Keep multi-line snippets aligned at column 0 (they are already top-level statements)."""
-    return code
+def _comment(text: str) -> str:
+    """``text`` on a single line, so a newline in a column name cannot escape the comment."""
+    return " ".join(text.split())
 
 
 def to_polars_script(commands: Sequence[Command]) -> str:
     lines = [_POLARS_HEADER, ""]
     for i, cmd in enumerate(commands, start=1):
-        lines.append(f"# Step {i}: {cmd.describe()}")
-        lines.append(_indent_multiline(cmd.to_polars("df")))
+        lines.append(f"# Step {i}: {_comment(cmd.describe())}")
+        lines.append(cmd.to_polars("df"))
         lines.append("")
     lines.append("df.write_parquet(OUTPUT_PATH)")
     lines.append('print(f"Wrote {df.height} rows to {OUTPUT_PATH}")')
@@ -63,8 +64,8 @@ def to_polars_script(commands: Sequence[Command]) -> str:
 def to_pandas_script(commands: Sequence[Command]) -> str:
     lines = [_PANDAS_HEADER, ""]
     for i, cmd in enumerate(commands, start=1):
-        lines.append(f"# Step {i}: {cmd.describe()}")
-        lines.append(_indent_multiline(cmd.to_pandas("df")))
+        lines.append(f"# Step {i}: {_comment(cmd.describe())}")
+        lines.append(cmd.to_pandas("df"))
         lines.append("")
     lines.append("df.to_parquet(OUTPUT_PATH, index=False)")
     lines.append('print(f"Wrote {len(df)} rows to {OUTPUT_PATH}")')

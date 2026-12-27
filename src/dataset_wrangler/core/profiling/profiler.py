@@ -16,6 +16,7 @@ import unicodedata
 
 import polars as pl
 
+from dataset_wrangler.core import parsing
 from dataset_wrangler.core.engine.dataset import Dataset
 from dataset_wrangler.core.profiling.models import (
     ColumnProfile,
@@ -149,9 +150,10 @@ def _profile_column(
     sample_nn = sample.drop_nulls()
     if sample_nn.len():
         prof.examples = sample_nn.head(_MAX_EXAMPLES).to_list()
-        vc = sample_nn.value_counts(sort=True).head(_MAX_MOST_COMMON)
-        prof.most_common = list(zip(vc.get_column(name).to_list(), vc.get_column("count").to_list()))
-        top_share = (vc.get_column("count")[0] / sample_nn.len()) if vc.height else 0.0
+        # Fixed names: value_counts() refuses a column that is itself called "count".
+        vc = sample_nn.alias("value").value_counts(sort=True, name="n").head(_MAX_MOST_COMMON)
+        prof.most_common = list(zip(vc.get_column("value").to_list(), vc.get_column("n").to_list()))
+        top_share = (vc.get_column("n")[0] / sample_nn.len()) if vc.height else 0.0
         prof.is_nearly_constant = (not prof.is_constant) and top_share >= _NEAR_CONSTANT_THRESHOLD
 
     # String-quality checks run only on text-like columns.
@@ -182,15 +184,18 @@ def _inspect_string_quality(prof: ColumnProfile, sample_nn: pl.Series) -> None:
     prof.has_unexpected_unicode = any(_has_odd_unicode(v) for v in s.head(2000).to_list())
 
     # Does the column *look* numeric but contain non-parseable values?
-    parsed_num = s.str.strip_chars().str.replace_all(",", "").cast(pl.Float64, strict=False)
-    parseable = parsed_num.is_not_null().sum()
-    if s.len() and parseable / s.len() >= 0.8:
+    text = pl.DataFrame({"v": s})
+    decimal = parsing.guess_decimal(s)
+    parseable = text.select(parsing.float_expr("v", decimal)).to_series().is_not_null().sum()
+    if parseable / s.len() >= 0.8:
+        prof.numeric_text_decimal = decimal
         prof.has_malformed_numbers = parseable < s.len()
 
     # Does it look date-like but with some unparseable values?
     if _looks_date_like(s):
-        parsed_date = s.str.to_datetime(strict=False, exact=False)
-        ok = parsed_date.is_not_null().sum()
+        parsed = text.select(parsing.datetime_expr("v", parsing.guess_dayfirst(s))).to_series()
+        ok = parsed.is_not_null().sum()
+        prof.is_date_text = ok / s.len() >= 0.5
         prof.has_malformed_dates = 0 < ok < s.len()
 
 
@@ -203,6 +208,8 @@ def _annotate_notes(prof: ColumnProfile, dtype: pl.DataType, n_rows: int) -> Non
         prof.notes.append("Nearly constant (>95% one value).")
     if prof.semantic_type == SemanticType.IDENTIFIER:
         prof.notes.append("High cardinality — possible identifier.")
+    if prof.numeric_text_decimal == "," and not prof.has_malformed_numbers:
+        prof.notes.append("Numbers with a decimal comma, stored as text.")
     if prof.has_malformed_numbers:
         prof.notes.append("Looks numeric but some values fail to parse.")
     if prof.has_malformed_dates:

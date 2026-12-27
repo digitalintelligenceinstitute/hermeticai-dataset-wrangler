@@ -112,6 +112,21 @@ class Dataset:
         lazy = frame.lazy() if isinstance(frame, pl.DataFrame) else frame
         return replace(self, frame=lazy, name=name or self.name)
 
+    def with_labels(
+        self,
+        column: str,
+        *,
+        variable_label: str | None = None,
+        value_labels: dict[object, str] | None = None,
+    ) -> Dataset:
+        """Return a copy where ``column`` carries the given variable and/or value labels."""
+        variables, values = dict(self.variable_labels), dict(self.value_labels)
+        if variable_label:
+            variables[column] = variable_label
+        if value_labels:
+            values[column] = dict(value_labels)
+        return replace(self, variable_labels=variables, value_labels=values)
+
     def rename_meta(self, mapping: dict[str, str]) -> Dataset:
         """Return a copy with variable/value labels re-keyed after a column rename."""
         new_var = {mapping.get(k, k): v for k, v in self.variable_labels.items()}

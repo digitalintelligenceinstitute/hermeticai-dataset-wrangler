@@ -18,11 +18,11 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -78,6 +78,12 @@ class QualityPanel(QWidget):
         self._session = session
         self._pool = QThreadPool.globalInstance()
         self._clusters: list[ValueCluster] = []
+        # What the listed clusters were found in. Applying them must use this, not whatever the
+        # column selector happens to show by then.
+        self._clusters_column = ""
+        # Identify the latest scan of each kind, so a late result cannot replace a newer one.
+        self._cluster_scan = 0
+        self._outlier_scan = 0
 
         # Every module is a collapsible section inside a scroll area: the dock holds a dozen tools,
         # so the user folds away what they are not using and can always scroll to the rest.
@@ -142,16 +148,24 @@ class QualityPanel(QWidget):
     def _detect_outliers(self) -> None:
         column = self._out_column.currentText()
         method = self._out_method.currentText()
-        if not column or self._session.dataset is None:
+        dataset = self._session.dataset
+        if not column or dataset is None:
             return
         self._out_result.setText(tr("assistant.thinking"))
+        self._outlier_scan += 1
+        scan = self._outlier_scan
 
-        def task() -> OutlierResult:
-            return detect_outliers(self._session.dataset, column, method=method)
+        def show(result: OutlierResult) -> None:
+            if scan == self._outlier_scan:
+                self._show_outlier_result(result)
 
-        worker = CallableWorker(task)
-        worker.signals.finished.connect(self._show_outlier_result)
-        worker.signals.failed.connect(lambda e: self._out_result.setText(e))
+        def fail(error: str) -> None:
+            if scan == self._outlier_scan:
+                self._out_result.setText(error)
+
+        worker = CallableWorker(lambda: detect_outliers(dataset, column, method=method))
+        worker.signals.finished.connect(show)
+        worker.signals.failed.connect(fail)
         run_worker(worker, self._pool)
 
     def _show_outlier_result(self, result: OutlierResult) -> None:
@@ -189,9 +203,13 @@ class QualityPanel(QWidget):
         row.addWidget(self._cluster_threshold)
         v.addLayout(row)
 
-        self._cluster_list = QListWidget()
-        self._cluster_list.setToolTip(tr("quality.variants_hint"))
+        self._cluster_list = QTreeWidget()
+        self._cluster_list.setHeaderHidden(True)
+        self._cluster_list.setMinimumHeight(150)
         v.addWidget(self._cluster_list)
+        hint = QLabel(tr("quality.variants_hint"))
+        hint.setWordWrap(True)
+        v.addWidget(hint)
 
         actions = QHBoxLayout()
         detect_btn = QPushButton(tr("quality.detect"))
@@ -206,47 +224,77 @@ class QualityPanel(QWidget):
 
     def _detect_clusters(self) -> None:
         column = self._cluster_column.currentText()
-        if not column or self._session.dataset is None:
+        dataset = self._session.dataset
+        if not column or dataset is None:
             return
         threshold = self._cluster_threshold.value()
-        self._cluster_list.clear()
-        self._cluster_list.addItem(tr("assistant.thinking"))
+        self._set_cluster_message(tr("assistant.thinking"))
+        self._cluster_scan += 1
+        scan = self._cluster_scan
 
-        def task() -> list[ValueCluster]:
-            return cluster_column(self._session.dataset, column, threshold=threshold)
+        def show(clusters: list[ValueCluster]) -> None:
+            if scan == self._cluster_scan:
+                self._show_clusters(clusters, column)
 
-        worker = CallableWorker(task)
-        worker.signals.finished.connect(self._show_clusters)
-        worker.signals.failed.connect(lambda e: self._set_cluster_message(e))
+        def fail(error: str) -> None:
+            if scan == self._cluster_scan:
+                self._set_cluster_message(error)
+
+        worker = CallableWorker(lambda: cluster_column(dataset, column, threshold=threshold))
+        worker.signals.finished.connect(show)
+        worker.signals.failed.connect(fail)
         run_worker(worker, self._pool)
 
-    def _show_clusters(self, clusters: list[ValueCluster]) -> None:
-        self._clusters = clusters
-        self._cluster_list.clear()
+    def _show_clusters(self, clusters: list[ValueCluster], column: str) -> None:
         if not clusters:
             self._set_cluster_message(tr("quality.no_variants"))
             return
+        self._cluster_list.clear()
+        self._clusters = clusters
+        self._clusters_column = column
         for cluster in clusters:
-            item = QListWidgetItem(cluster.summary())
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked)
-            item.setData(Qt.ItemDataRole.UserRole, cluster)
-            self._cluster_list.addItem(item)
+            # The parent is the spelling everything is merged into; double-click to change it.
+            parent = QTreeWidgetItem([cluster.canonical])
+            parent.setFlags(parent.flags() | Qt.ItemFlag.ItemIsEditable)
+            parent.setToolTip(0, tr("quality.canonical_hint"))
+            self._cluster_list.addTopLevelItem(parent)
+            for value, count in cluster.members:
+                uncertain = value in cluster.uncertain
+                text = f"{value!r} ({count:,})"
+                if uncertain:
+                    text += f"  — {tr('quality.variant_check')}"
+                child = QTreeWidgetItem([text])
+                child.setData(0, Qt.ItemDataRole.UserRole, value)
+                child.setFlags(child.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                # Spellings that differ by more than case and spacing need a human decision.
+                child.setCheckState(
+                    0, Qt.CheckState.Unchecked if uncertain else Qt.CheckState.Checked
+                )
+                parent.addChild(child)
+            parent.setExpanded(True)
+
+    def _cluster_mapping(self) -> dict[str, str]:
+        mapping: dict[str, str] = {}
+        for i in range(self._cluster_list.topLevelItemCount()):
+            parent = self._cluster_list.topLevelItem(i)
+            for j in range(parent.childCount()):
+                child = parent.child(j)
+                value = child.data(0, Qt.ItemDataRole.UserRole)
+                if child.checkState(0) == Qt.CheckState.Checked and value != parent.text(0):
+                    mapping[value] = parent.text(0)
+        return mapping
 
     def _apply_clusters(self) -> None:
-        column = self._cluster_column.currentText()
-        mapping: dict[str, str] = {}
-        for i in range(self._cluster_list.count()):
-            item = self._cluster_list.item(i)
-            cluster = item.data(Qt.ItemDataRole.UserRole)
-            if cluster is not None and item.checkState() == Qt.CheckState.Checked:
-                mapping.update(cluster.mapping())
-        if mapping:
-            self.command_approved.emit(RemapValues(column, mapping))
+        mapping = self._cluster_mapping()
+        if mapping and self._clusters_column:
+            self.command_approved.emit(RemapValues(self._clusters_column, mapping))
 
     def _set_cluster_message(self, text: str) -> None:
         self._cluster_list.clear()
-        self._cluster_list.addItem(text)
+        self._clusters, self._clusters_column = [], ""
+        item = QTreeWidgetItem([text])
+        item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        self._cluster_list.addTopLevelItem(item)
 
     # -- text cleaning UI -----------------------------------------------------------------
 
@@ -267,6 +315,9 @@ class QualityPanel(QWidget):
         grid.addLayout(col_a)
         grid.addLayout(col_b)
         v.addLayout(grid)
+        self._text_turkish = QCheckBox(tr("quality.turkish_case"))
+        self._text_turkish.setToolTip(tr("quality.turkish_case_hint"))
+        v.addWidget(self._text_turkish)
 
         row = QHBoxLayout()
         row.addStretch(1)
@@ -280,7 +331,9 @@ class QualityPanel(QWidget):
         column = self._text_column.currentText()
         ops = [op for op in _TEXT_OPS if self._text_ops[op].isChecked()]
         if column and ops:
-            self.command_approved.emit(CleanText(column, ops))
+            # Unticked means "work it out from the letters in the column", not "use English rules".
+            turkish = True if self._text_turkish.isChecked() else None
+            self.command_approved.emit(CleanText(column, ops, turkish=turkish))
 
     # -- numeric → datetime UI ------------------------------------------------------------
 
@@ -466,33 +519,47 @@ class QualityPanel(QWidget):
     # -- external refresh -----------------------------------------------------------------
 
     def refresh_columns(self) -> None:
-        """Repopulate the column selectors from the current dataset's schema."""
+        """Repopulate the column selectors from the current dataset, keeping what was chosen."""
         dataset = self._session.dataset
-        for combo in (self._out_column, self._cluster_column, self._text_column,
-                      self._dt_column, self._enc_column, self._imp_column, self._tc_column):
-            combo.clear()
-        if dataset is None:
-            return
-        schema = dataset.schema
+        # Findings describe the data as it was; after a change they would be applied blindly.
+        self._cluster_scan += 1
+        self._outlier_scan += 1
+        self._cluster_list.clear()
+        self._clusters, self._clusters_column = [], ""
+        self._out_result.setText("—")
+
+        schema = dataset.schema if dataset is not None else {}
         numeric = [name for name, dt in schema.items() if dt.is_numeric()]
         textual = [
             name for name, dt in schema.items()
             if dt in (pl.String, pl.Utf8, pl.Categorical)
         ]
-        self._out_column.addItems(numeric)
-        self._cluster_column.addItems(textual)
-        self._text_column.addItems(textual)
-        self._dt_column.addItems(numeric)
-        self._enc_column.addItems(list(schema))
-        self._tc_column.addItems(textual)
+        # Impute target: prefer columns that actually have missing values (from the profile).
+        profile = self._session.profile
+        incomplete = [c.name for c in profile.columns if c.missing > 0] if profile else []
+        for combo, names in (
+            (self._out_column, numeric),
+            (self._cluster_column, textual),
+            (self._text_column, textual),
+            (self._dt_column, numeric),
+            (self._enc_column, list(schema)),
+            (self._imp_column, incomplete or list(schema)),
+            (self._tc_column, textual),
+        ):
+            repopulate(combo, names)
+        self._suggest_datetime_source()
         # Free-text clustering needs the optional embedding libraries.
         if not text_clustering_available():
             self._tc_run.setEnabled(False)
             self._tc_hint.setText(tr("quality.tc_unavailable"))
-        # Impute target: prefer columns that actually have missing values (from the profile).
-        profile = self._session.profile
-        if profile is not None:
-            incomplete = [c.name for c in profile.columns if c.missing > 0]
-            self._imp_column.addItems(incomplete or list(schema))
-        else:
-            self._imp_column.addItems(list(schema))
+
+
+def repopulate(combo: QComboBox, names: list[str]) -> None:
+    """Replace the entries of ``combo`` without losing the selection or emitting signals."""
+    current = combo.currentText()
+    combo.blockSignals(True)
+    combo.clear()
+    combo.addItems(names)
+    if current in names:
+        combo.setCurrentIndex(names.index(current))
+    combo.blockSignals(False)

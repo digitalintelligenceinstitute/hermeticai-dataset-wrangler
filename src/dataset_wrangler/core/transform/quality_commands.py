@@ -14,6 +14,7 @@ import polars as pl
 from dataset_wrangler.core.engine.dataset import Dataset
 from dataset_wrangler.core.quality.outliers import (
     BOUNDED_METHODS,
+    DEFAULT_MAX_ROWS,
     _bounded_mask_expr,
     _bounds_exprs,
     outlier_mask,
@@ -79,7 +80,9 @@ class HandleOutliers(Command):
         if self.action == "clip":
             return dataset.with_frame(frame.with_columns(col.clip(lower, upper).alias(self.column)))
         # flag
-        return dataset.with_frame(frame.with_columns(mask.alias(f"{self.column}__outlier")))
+        return dataset.with_frame(
+            frame.with_columns(mask.fill_null(False).alias(f"{self.column}__outlier"))
+        )
 
     def _apply_isolation_forest(self, dataset: Dataset) -> Dataset:
         if self.action == "clip":
@@ -98,7 +101,9 @@ class HandleOutliers(Command):
                 )
             ).drop("__outlier")
         else:  # flag
-            frame = frame.rename({"__outlier": f"{self.column}__outlier"})
+            # Flagging the same column twice refreshes the flag instead of failing.
+            flag = f"{self.column}__outlier"
+            frame = frame.drop(flag, strict=False).rename({"__outlier": flag})
         return dataset.with_frame(frame)
 
     # -- description ----------------------------------------------------------------------
@@ -117,13 +122,13 @@ class HandleOutliers(Command):
             pre = self._polars_bounds_preamble(frame_var)
             body = {
                 "remove": f"{frame_var} = {frame_var}.filter("
-                          f"pl.col('{c}').is_null() | ((pl.col('{c}') >= _lo) & (pl.col('{c}') <= _hi)))",
+                          f"pl.col({c!r}).is_null() | ((pl.col({c!r}) >= _lo) & (pl.col({c!r}) <= _hi)))",
                 "null": f"{frame_var} = {frame_var}.with_columns(pl.when("
-                        f"(pl.col('{c}') < _lo) | (pl.col('{c}') > _hi)).then(None)"
-                        f".otherwise(pl.col('{c}')).alias('{c}'))",
-                "clip": f"{frame_var} = {frame_var}.with_columns(pl.col('{c}').clip(_lo, _hi).alias('{c}'))",
+                        f"(pl.col({c!r}) < _lo) | (pl.col({c!r}) > _hi)).then(None)"
+                        f".otherwise(pl.col({c!r})).alias({c!r}))",
+                "clip": f"{frame_var} = {frame_var}.with_columns(pl.col({c!r}).clip(_lo, _hi).alias({c!r}))",
                 "flag": f"{frame_var} = {frame_var}.with_columns("
-                        f"((pl.col('{c}') < _lo) | (pl.col('{c}') > _hi)).alias('{c}__outlier'))",
+                        f"((pl.col({c!r}) < _lo) | (pl.col({c!r}) > _hi)).fill_null(False).alias({c + '__outlier'!r}))",
             }[self.action]
             return pre + "\n" + body
         return self._polars_isolation_forest(frame_var)
@@ -132,13 +137,13 @@ class HandleOutliers(Command):
         c = self.column
         if self.method == "iqr":
             return (
-                f"_q1 = {frame_var}.select(pl.col('{c}').quantile(0.25)).item()\n"
-                f"_q3 = {frame_var}.select(pl.col('{c}').quantile(0.75)).item()\n"
+                f"_q1 = {frame_var}.select(pl.col({c!r}).quantile(0.25)).item()\n"
+                f"_q3 = {frame_var}.select(pl.col({c!r}).quantile(0.75)).item()\n"
                 f"_lo, _hi = _q1 - {self.k} * (_q3 - _q1), _q3 + {self.k} * (_q3 - _q1)"
             )
         return (
-            f"_m = {frame_var}.select(pl.col('{c}').mean()).item()\n"
-            f"_s = {frame_var}.select(pl.col('{c}').std()).item()\n"
+            f"_m = {frame_var}.select(pl.col({c!r}).mean()).item()\n"
+            f"_s = {frame_var}.select(pl.col({c!r}).std()).item()\n"
             f"_lo, _hi = _m - {self.z_threshold} * _s, _m + {self.z_threshold} * _s"
         )
 
@@ -146,17 +151,20 @@ class HandleOutliers(Command):
         c = self.column
         lines = [
             "from sklearn.ensemble import IsolationForest",
-            f"_vals = {frame_var}.select(pl.col('{c}')).drop_nulls().to_numpy()",
-            f"_clf = IsolationForest(contamination={self.contamination!r}, random_state=0).fit(_vals)",
-            f"_pred = _clf.predict({frame_var}.select(pl.col('{c}').fill_null(strategy='mean')).to_numpy())",
-            f"{frame_var} = {frame_var}.with_columns(pl.Series('{c}__outlier', _pred == -1))",
+            f"_ok = {frame_var}[{c!r}].is_not_null()  # missing values are never outliers",
+            f"_vals = {frame_var}[{c!r}].drop_nulls().to_numpy().reshape(-1, 1)",
+            f"_clf = IsolationForest(contamination={self.contamination!r}, random_state=0)"
+            f".fit(_vals[:{DEFAULT_MAX_ROWS}])",
+            "_flag = pl.Series([False] * _ok.len())",
+            "_flag[_ok.arg_true()] = pl.Series(_clf.predict(_vals) == -1)",
+            f"{frame_var} = {frame_var}.with_columns(_flag.alias({c + '__outlier'!r}))",
         ]
         if self.action == "remove":
-            lines.append(f"{frame_var} = {frame_var}.filter(~pl.col('{c}__outlier')).drop('{c}__outlier')")
+            lines.append(f"{frame_var} = {frame_var}.filter(~pl.col({c + '__outlier'!r})).drop({c + '__outlier'!r})")
         elif self.action == "null":
             lines.append(
-                f"{frame_var} = {frame_var}.with_columns(pl.when(pl.col('{c}__outlier'))"
-                f".then(None).otherwise(pl.col('{c}')).alias('{c}')).drop('{c}__outlier')"
+                f"{frame_var} = {frame_var}.with_columns(pl.when(pl.col({c + '__outlier'!r}))"
+                f".then(None).otherwise(pl.col({c!r})).alias({c!r})).drop({c + '__outlier'!r})"
             )
         return "\n".join(lines)
 
@@ -165,28 +173,42 @@ class HandleOutliers(Command):
         if self.method in BOUNDED_METHODS:
             if self.method == "iqr":
                 pre = (
-                    f"_q1, _q3 = {frame_var}['{c}'].quantile(0.25), {frame_var}['{c}'].quantile(0.75)\n"
+                    f"_q1, _q3 = {frame_var}[{c!r}].quantile(0.25), {frame_var}[{c!r}].quantile(0.75)\n"
                     f"_lo, _hi = _q1 - {self.k}*(_q3-_q1), _q3 + {self.k}*(_q3-_q1)"
                 )
             else:
                 pre = (
-                    f"_m, _s = {frame_var}['{c}'].mean(), {frame_var}['{c}'].std()\n"
+                    f"_m, _s = {frame_var}[{c!r}].mean(), {frame_var}[{c!r}].std()\n"
                     f"_lo, _hi = _m - {self.z_threshold}*_s, _m + {self.z_threshold}*_s"
                 )
             body = {
-                "remove": f"{frame_var} = {frame_var}[{frame_var}['{c}'].isna() | "
-                          f"({frame_var}['{c}'].between(_lo, _hi))]",
-                "null": f"{frame_var}.loc[~{frame_var}['{c}'].between(_lo, _hi), '{c}'] = None",
-                "clip": f"{frame_var}['{c}'] = {frame_var}['{c}'].clip(_lo, _hi)",
-                "flag": f"{frame_var}['{c}__outlier'] = ~{frame_var}['{c}'].between(_lo, _hi)",
+                "remove": f"{frame_var} = {frame_var}[{frame_var}[{c!r}].isna() | "
+                          f"({frame_var}[{c!r}].between(_lo, _hi))]",
+                "null": f"{frame_var}[{c!r}] = {frame_var}[{c!r}]"
+                        f".where({frame_var}[{c!r}].between(_lo, _hi))",
+                "clip": f"{frame_var}[{c!r}] = {frame_var}[{c!r}].clip(_lo, _hi)",
+                "flag": f"{frame_var}[{c + '__outlier'!r}] = ({frame_var}[{c!r}] < _lo) | "
+                        f"({frame_var}[{c!r}] > _hi)",
             }[self.action]
             return pre + "\n" + body
-        return (
+        flag = f"{frame_var}[{c + '__outlier'!r}]"
+        code = (
             "from sklearn.ensemble import IsolationForest\n"
-            f"_clf = IsolationForest(contamination={self.contamination!r}, random_state=0)\n"
-            f"_pred = _clf.fit_predict({frame_var}[['{c}']].fillna({frame_var}['{c}'].mean()))\n"
-            f"{frame_var}['{c}__outlier'] = _pred == -1"
+            f"_ok = {frame_var}[{c!r}].notna()  # missing values are never outliers\n"
+            f"_vals = {frame_var}.loc[_ok, {c!r}].to_numpy().reshape(-1, 1)\n"
+            f"_clf = IsolationForest(contamination={self.contamination!r}, random_state=0)"
+            f".fit(_vals[:{DEFAULT_MAX_ROWS}])\n"
+            f"{flag} = False\n"
+            f"{frame_var}.loc[_ok, {c + '__outlier'!r}] = _clf.predict(_vals) == -1"
         )
+        if self.action == "remove":
+            code += f"\n{frame_var} = {frame_var}[~{flag}].drop(columns=[{c + '__outlier'!r}])"
+        elif self.action == "null":
+            code += (
+                f"\n{frame_var}[{c!r}] = {frame_var}[{c!r}].where(~{flag})"
+                f"\n{frame_var} = {frame_var}.drop(columns=[{c + '__outlier'!r}])"
+            )
+        return code
 
     # -- serialisation --------------------------------------------------------------------
 
@@ -241,11 +263,11 @@ class RemapValues(Command):
     def to_polars(self, frame_var: str = "df") -> str:
         return (
             f"{frame_var} = {frame_var}.with_columns("
-            f"pl.col('{self.column}').cast(pl.String).replace({self.mapping!r}).alias('{self.column}'))"
+            f"pl.col({self.column!r}).cast(pl.String).replace({self.mapping!r}).alias({self.column!r}))"
         )
 
     def to_pandas(self, frame_var: str = "df") -> str:
-        return f"{frame_var}['{self.column}'] = {frame_var}['{self.column}'].replace({self.mapping!r})"
+        return f"{frame_var}[{self.column!r}] = {frame_var}[{self.column!r}].replace({self.mapping!r})"
 
     def params(self) -> dict[str, Any]:
         return {"column": self.column, "mapping": self.mapping}

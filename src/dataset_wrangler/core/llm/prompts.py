@@ -25,12 +25,18 @@ Available operations (use the exact "op" string and params shape):
                                    "constant"|"median"|"mean"|"mode"|"ffill"|"bfill"|"interpolate",
                                    "value": <any, only for constant>}
 - cast_type               params: {"column": str, "to":
-                                   "int"|"float"|"string"|"bool"|"date"|"datetime"|"categorical"}
-- parse_dates             params: {"column": str, "fmt": str|null, "as_date": bool}
+                                   "int"|"float"|"string"|"bool"|"date"|"datetime"|"categorical",
+                                   "decimal": "."|","|null}   # decimal mark in text numbers;
+                                                              # null = detect
+- parse_dates             params: {"column": str, "fmt": str|null, "as_date": bool,
+                                   "dayfirst": bool|null}     # 05.09.2023 = 5 Sep if true;
+                                                              # null = detect
 - clean_text              params: {"column": str, "operations": [ ...in order... ]}
                                    ops: strip, lower, upper, title, normalize_unicode, squeeze_ws,
                                    remove_accents, remove_punctuation, remove_emoji, remove_html,
                                    remove_urls, remove_emails
+                                   optional "turkish": bool|null   # I/ı and İ/i rules for
+                                   lower/upper/title; null = detect
 - numeric_to_datetime     params: {"column": str,
                                    "source": "unix_s"|"unix_ms"|"unix_us"|"excel_serial",
                                    "as_date": bool}   # convert numeric timestamps/serial dates

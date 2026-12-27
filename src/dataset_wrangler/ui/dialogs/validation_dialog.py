@@ -1,7 +1,7 @@
 """Validation & quality-score dialog.
 
 Shows the data-quality score, an editable set of auto-suggested expectations, runs them against the
-data, and exports the schema (YAML). Running validation refines the validity dimension of the score.
+data, and exports the schema (YAML). Failed expectations lower the validity dimension of the score.
 """
 
 from __future__ import annotations
@@ -109,7 +109,11 @@ class ValidationDialog(QDialog):
         if self._session.profile is None:
             self._score_label.setText(tr("history.empty"))
             return
-        score = compute_quality_score(self._session.profile, validation_pass_rate=pass_rate)
+        score = compute_quality_score(self._session.profile)
+        if pass_rate is not None and 100 * pass_rate < score.validity:
+            # The suggested rules describe the data as it is, so they always pass. Passing them must
+            # not hide problems the profile has already found; failing them does lower the score.
+            score = compute_quality_score(self._session.profile, validation_pass_rate=pass_rate)
         color = _GRADE_COLORS.get(score.grade, "#333")
         bars = "&nbsp;&nbsp;".join(
             f"{tr('validation.' + dim)}: <b>{getattr(score, dim):.0f}</b>"

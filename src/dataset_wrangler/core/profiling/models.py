@@ -62,6 +62,10 @@ class ColumnProfile:
     has_malformed_numbers: bool = False
     has_malformed_dates: bool = False
     has_unexpected_unicode: bool = False
+    #: Text that is really numbers: the decimal mark it uses (``"."`` or ``","``), else ``None``.
+    numeric_text_decimal: str | None = None
+    #: Text that is really dates.
+    is_date_text: bool = False
 
     #: Human-readable notes ("looks like a Unix timestamp", "candidate identifier", …).
     notes: list[str] = field(default_factory=list)

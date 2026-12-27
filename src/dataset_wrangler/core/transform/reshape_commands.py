@@ -17,6 +17,16 @@ from dataset_wrangler.core.transform.base import Command, register_command
 
 # Group-by aggregation functions -> whether they map to an Expr method of the same name.
 _AGG_FUNCS = ("sum", "mean", "median", "min", "max", "std", "count", "n_unique", "first", "last")
+# Beyond this many distinct values a column is an identifier, and labelling its codes is pointless.
+_MAX_LABELLED_CODES = 1000
+
+
+def _require_numeric(dataset: Dataset, column: str) -> None:
+    dtype = dataset.dtype_of(column)
+    if not dtype.is_numeric():
+        raise ValueError(
+            f"{column!r} holds {dtype}, not numbers. Convert the column to a number first."
+        )
 
 
 # --------------------------------------------------------------------------------------------
@@ -50,23 +60,23 @@ class SplitColumn(Command):
 
     def to_polars(self, frame_var: str = "df") -> str:
         gets = ", ".join(
-            f"pl.col('{self.column}').cast(pl.String).str.split({self.delimiter!r})"
-            f".list.get({i}, null_on_oob=True).alias('{name}')"
+            f"pl.col({self.column!r}).cast(pl.String).str.split({self.delimiter!r})"
+            f".list.get({i}, null_on_oob=True).alias({name!r})"
             for i, name in enumerate(self.into)
         )
         code = f"{frame_var} = {frame_var}.with_columns({gets})"
         if self.drop_original:
-            code += f"\n{frame_var} = {frame_var}.drop('{self.column}')"
+            code += f"\n{frame_var} = {frame_var}.drop({self.column!r})"
         return code
 
     def to_pandas(self, frame_var: str = "df") -> str:
         lines = [
-            f"_parts = {frame_var}['{self.column}'].astype('string').str.split({self.delimiter!r})"
+            f"_parts = {frame_var}[{self.column!r}].astype('string').str.split({self.delimiter!r}, regex=False)"
         ]
         for i, name in enumerate(self.into):
-            lines.append(f"{frame_var}['{name}'] = _parts.str[{i}]")
+            lines.append(f"{frame_var}[{name!r}] = _parts.str[{i}]")
         if self.drop_original:
-            lines.append(f"{frame_var} = {frame_var}.drop(columns=['{self.column}'])")
+            lines.append(f"{frame_var} = {frame_var}.drop(columns=[{self.column!r}])")
         return "\n".join(lines)
 
     def params(self) -> dict[str, Any]:
@@ -106,10 +116,10 @@ class MergeColumns(Command):
         return f"Merge {', '.join(self.columns)} → '{self.into}'"
 
     def to_polars(self, frame_var: str = "df") -> str:
-        cols = ", ".join(f"pl.col('{c}').cast(pl.String)" for c in self.columns)
+        cols = ", ".join(f"pl.col({c!r}).cast(pl.String)" for c in self.columns)
         code = (
             f"{frame_var} = {frame_var}.with_columns(pl.concat_str([{cols}], "
-            f"separator={self.separator!r}, ignore_nulls=True).alias('{self.into}'))"
+            f"separator={self.separator!r}, ignore_nulls=True).alias({self.into!r}))"
         )
         if self.drop_originals:
             drop = [c for c in self.columns if c != self.into]
@@ -118,8 +128,8 @@ class MergeColumns(Command):
 
     def to_pandas(self, frame_var: str = "df") -> str:
         code = (
-            f"{frame_var}['{self.into}'] = {frame_var}[{self.columns!r}].astype('string')"
-            f".agg({self.separator!r}.join, axis=1)"
+            f"{frame_var}[{self.into!r}] = {frame_var}[{self.columns!r}].astype('string')"
+            f".apply(lambda r: {self.separator!r}.join(r.dropna()), axis=1)"
         )
         if self.drop_originals:
             drop = [c for c in self.columns if c != self.into]
@@ -165,14 +175,16 @@ class Pivot(Command):
 
     def to_polars(self, frame_var: str = "df") -> str:
         return (
-            f"{frame_var} = {frame_var}.pivot('{self.on}', index={self.index!r}, "
-            f"values='{self.values}', aggregate_function={self.aggregate!r})"
+            f"{frame_var} = {frame_var}.pivot({self.on!r}, index={self.index!r}, "
+            f"values={self.values!r}, aggregate_function={self.aggregate!r})"
         )
 
     def to_pandas(self, frame_var: str = "df") -> str:
+        func = {"len": "size"}.get(self.aggregate, self.aggregate)
         return (
-            f"{frame_var} = {frame_var}.pivot_table(index={self.index!r}, columns='{self.on}', "
-            f"values='{self.values}', aggfunc={self.aggregate!r}).reset_index()"
+            f"{frame_var} = {frame_var}.pivot_table(index={self.index!r}, columns={self.on!r}, "
+            f"values={self.values!r}, aggfunc={func!r}, sort=False)"
+            f".reset_index().rename_axis(columns=None)"
         )
 
     def params(self) -> dict[str, Any]:
@@ -278,19 +290,28 @@ class GroupByAggregate(Command):
         parts = []
         for a in self.aggregations:
             alias = self._alias(a)
-            parts.append(f"pl.col('{a['column']}').{a['func']}().alias('{alias}')")
+            parts.append(f"pl.col({a['column']!r}).{a['func']}().alias({alias!r})")
         exprs = ", ".join(parts)
         return (
             f"{frame_var} = {frame_var}.group_by({self.by!r}, maintain_order=True).agg({exprs})"
         )
 
     def to_pandas(self, frame_var: str = "df") -> str:
-        parts = []
-        for a in self.aggregations:
-            pandas_func = "size" if a["func"] == "count" else a["func"]
-            parts.append(f"{self._alias(a)}=('{a['column']}', {pandas_func!r})")
-        named = ", ".join(parts)
-        return f"{frame_var} = {frame_var}.groupby({self.by!r}, as_index=False).agg({named})"
+        # pandas skips missing values for first/last and drops groups whose key is missing; the app
+        # does neither, so both are spelled out here.
+        special = {
+            "n_unique": "lambda s: s.nunique(dropna=False)",
+            "first": "lambda s: s.iloc[0]",
+            "last": "lambda s: s.iloc[-1]",
+        }
+        named = ", ".join(
+            f"{self._alias(a)!r}: ({a['column']!r}, {special.get(a['func'], repr(a['func']))})"
+            for a in self.aggregations
+        )
+        return (
+            f"{frame_var} = {frame_var}.groupby({self.by!r}, as_index=False, sort=False, "
+            f"dropna=False).agg(**{{{named}}})"
+        )
 
     def params(self) -> dict[str, Any]:
         return {"by": self.by, "aggregations": self.aggregations}
@@ -329,10 +350,13 @@ class Bin(Command):
         lo, hi = dataset.frame.select(
             pl.col(self.column).min().alias("lo"), pl.col(self.column).max().alias("hi")
         ).collect().row(0)
+        if lo is None or lo == hi:
+            raise ValueError(f"{self.column!r} needs at least two different values to be binned.")
         step = (hi - lo) / self.bins
         return [lo + step * i for i in range(1, self.bins)]
 
     def apply(self, dataset: Dataset) -> Dataset:
+        _require_numeric(dataset, self.column)
         col = pl.col(self.column)
         if self.method == "quantile":
             expr = col.qcut(self.bins, labels=self.labels, allow_duplicates=True)
@@ -350,26 +374,34 @@ class Bin(Command):
     def to_polars(self, frame_var: str = "df") -> str:
         c = self.column
         if self.method == "quantile":
-            expr = f"pl.col('{c}').qcut({self.bins}, labels={self.labels!r}, allow_duplicates=True)"
+            expr = f"pl.col({c!r}).qcut({self.bins}, labels={self.labels!r}, allow_duplicates=True)"
         elif self.method == "custom":
-            expr = f"pl.col('{c}').cut({self.breaks!r}, labels={self.labels!r})"
+            expr = f"pl.col({c!r}).cut({self.breaks!r}, labels={self.labels!r})"
         else:
             expr = (
-                f"pl.col('{c}').cut([\n    # equal-width interior breaks computed from min/max\n"
-                f"    {frame_var}['{c}'].min() + (({frame_var}['{c}'].max()-{frame_var}['{c}'].min())"
+                f"pl.col({c!r}).cut([\n    # equal-width interior breaks computed from min/max\n"
+                f"    {frame_var}[{c!r}].min() + (({frame_var}[{c!r}].max()-{frame_var}[{c!r}].min())"
                 f"/{self.bins})*i for i in range(1, {self.bins})], labels={self.labels!r})"
             )
-        return f"{frame_var} = {frame_var}.with_columns({expr}.cast(pl.String).alias('{self.into}'))"
+        return f"{frame_var} = {frame_var}.with_columns({expr}.cast(pl.String).alias({self.into!r}))"
 
     def to_pandas(self, frame_var: str = "df") -> str:
-        c = self.column
+        c = f"{frame_var}[{self.column!r}]"
         if self.method == "quantile":
-            call = f"pd.qcut({frame_var}['{c}'], q={self.bins}, labels={self.labels}, duplicates='drop')"
+            edges = f"{c}.quantile([i / {self.bins} for i in range(1, {self.bins})]).tolist()"
         elif self.method == "custom":
-            call = f"pd.cut({frame_var}['{c}'], bins={self.breaks!r}, labels={self.labels})"
+            edges = repr(self.breaks or [])
         else:
-            call = f"pd.cut({frame_var}['{c}'], bins={self.bins}, labels={self.labels})"
-        return f"{frame_var}['{self.into}'] = {call}.astype('string')"
+            edges = (
+                f"[{c}.min() + ({c}.max() - {c}.min()) / {self.bins} * i "
+                f"for i in range(1, {self.bins})]"
+            )
+        # Open-ended outer bins, like the app: a value beyond the breaks still lands in a bin.
+        return (
+            f"_edges = [float('-inf'), *sorted(set({edges})), float('inf')]\n"
+            f"{frame_var}[{self.into!r}] = pd.cut({c}, bins=_edges, labels={self.labels!r})"
+            f".astype('string')"
+        )
 
     def params(self) -> dict[str, Any]:
         return {"column": self.column, "method": self.method, "bins": self.bins,
@@ -408,14 +440,17 @@ class OneHotEncode(Command):
 
     def to_polars(self, frame_var: str = "df") -> str:
         return (
-            f"{frame_var} = {frame_var}.to_dummies(columns=['{self.column}'], "
+            f"{frame_var} = {frame_var}.to_dummies(columns=[{self.column!r}], "
             f"separator={self.separator!r}, drop_first={self.drop_first})"
         )
 
     def to_pandas(self, frame_var: str = "df") -> str:
+        c = f"{frame_var}[{self.column!r}]"
         return (
-            f"{frame_var} = pd.get_dummies({frame_var}, columns=['{self.column}'], "
-            f"prefix_sep={self.separator!r}, drop_first={self.drop_first})"
+            f"if {c}.isna().any():  # missing answers get a column of their own\n"
+            f"    {c} = {c}.astype('object').where({c}.notna(), 'null')\n"
+            f"{frame_var} = pd.get_dummies({frame_var}, columns=[{self.column!r}], "
+            f"prefix_sep={self.separator!r}, drop_first={self.drop_first}, dtype='uint8')"
         )
 
     def params(self) -> dict[str, Any]:
@@ -428,7 +463,12 @@ class OneHotEncode(Command):
 
 @register_command
 class LabelEncode(Command):
-    """Encode a categorical column as integer codes (0-based), into ``into`` (default replaces)."""
+    """Encode a categorical column as integer codes 0, 1, 2… in alphabetical (or numeric) order.
+
+    The code for a value depends only on the values present in the column, so the same data always
+    gets the same codes. What each code means is kept as value labels on the new column, which the
+    codebook and the SPSS/Stata export pick up. Missing stays missing.
+    """
 
     type_name: ClassVar[str] = "label_encode"
 
@@ -437,21 +477,39 @@ class LabelEncode(Command):
         self.into = into or column
 
     def apply(self, dataset: Dataset) -> Dataset:
-        expr = pl.col(self.column).cast(pl.String).cast(pl.Categorical).to_physical().alias(self.into)
-        return dataset.with_frame(dataset.frame.with_columns(expr))
+        col = pl.col(self.column)
+        if not (dataset.dtype_of(self.column).is_numeric()
+                or dataset.dtype_of(self.column).is_temporal()):
+            col = col.cast(pl.String)
+        values = (
+            dataset.frame.select(col.drop_nulls().unique().sort())
+            .head(_MAX_LABELLED_CODES + 1).collect().to_series().to_list()
+        )
+        result = dataset.with_frame(
+            dataset.frame.with_columns((col.rank("dense").cast(pl.Int64) - 1).alias(self.into))
+        )
+        if len(values) > _MAX_LABELLED_CODES:
+            return result  # an identifier rather than a category: labels would be noise
+        known = dataset.value_labels.get(self.column, {})
+        return result.with_labels(
+            self.into,
+            variable_label=dataset.variable_labels.get(self.column),
+            value_labels={code: known.get(v, str(v)) for code, v in enumerate(values)},
+        )
 
     def describe(self) -> str:
         return f"Label-encode '{self.column}' → '{self.into}'"
 
     def to_polars(self, frame_var: str = "df") -> str:
         return (
-            f"{frame_var} = {frame_var}.with_columns(pl.col('{self.column}').cast(pl.String)"
-            f".cast(pl.Categorical).to_physical().alias('{self.into}'))"
+            f"{frame_var} = {frame_var}.with_columns("
+            f"(pl.col({self.column!r}).rank('dense').cast(pl.Int64) - 1).alias({self.into!r}))"
         )
 
     def to_pandas(self, frame_var: str = "df") -> str:
         return (
-            f"{frame_var}['{self.into}'] = {frame_var}['{self.column}'].astype('category').cat.codes"
+            f"_codes = {frame_var}[{self.column!r}].astype('category').cat.codes.astype('Int64')\n"
+            f"{frame_var}[{self.into!r}] = _codes.where(_codes >= 0)"
         )
 
     def params(self) -> dict[str, Any]:
@@ -486,10 +544,13 @@ class Normalize(Command):
     def _expr(self) -> pl.Expr:
         lo, hi = self.feature_range
         col = pl.col(self.column)
-        unit = (col - col.min()) / (col.max() - col.min())
+        span = col.max() - col.min()
+        # A constant column has no spread; map it to the lower bound instead of dividing by zero.
+        unit = (col - col.min()) / pl.when(span == 0).then(1).otherwise(span)
         return (unit * (hi - lo) + lo).alias(self.into)
 
     def apply(self, dataset: Dataset) -> Dataset:
+        _require_numeric(dataset, self.column)
         return dataset.with_frame(dataset.frame.with_columns(self._expr()))
 
     def describe(self) -> str:
@@ -500,12 +561,13 @@ class Normalize(Command):
         lo, hi = self.feature_range
         c = self.column
         pre = (
-            f"_mn = {frame_var}.select(pl.col('{c}').min()).item()\n"
-            f"_mx = {frame_var}.select(pl.col('{c}').max()).item()"
+            f"_mn = {frame_var}.select(pl.col({c!r}).min()).item()\n"
+            f"_mx = {frame_var}.select(pl.col({c!r}).max()).item()"
         )
         body = (
             f"{frame_var} = {frame_var}.with_columns("
-            f"(((pl.col('{c}') - _mn) / (_mx - _mn)) * ({hi} - {lo}) + {lo}).alias('{self.into}'))"
+            f"(((pl.col({c!r}) - _mn) / ((_mx - _mn) or 1)) * ({hi} - {lo}) + {lo})"
+            f".alias({self.into!r}))"
         )
         return pre + "\n" + body
 
@@ -513,9 +575,9 @@ class Normalize(Command):
         lo, hi = self.feature_range
         c = self.column
         return (
-            f"_mn, _mx = {frame_var}['{c}'].min(), {frame_var}['{c}'].max()\n"
-            f"{frame_var}['{self.into}'] = "
-            f"(({frame_var}['{c}'] - _mn) / (_mx - _mn)) * ({hi} - {lo}) + {lo}"
+            f"_mn, _mx = {frame_var}[{c!r}].min(), {frame_var}[{c!r}].max()\n"
+            f"{frame_var}[{self.into!r}] = "
+            f"(({frame_var}[{c!r}] - _mn) / ((_mx - _mn) or 1)) * ({hi} - {lo}) + {lo}"
         )
 
     def params(self) -> dict[str, Any]:
@@ -539,9 +601,11 @@ class Standardize(Command):
 
     def _expr(self) -> pl.Expr:
         col = pl.col(self.column)
-        return ((col - col.mean()) / col.std()).alias(self.into)
+        spread = pl.when(col.std() == 0).then(1.0).otherwise(col.std())
+        return ((col - col.mean()) / spread).alias(self.into)
 
     def apply(self, dataset: Dataset) -> Dataset:
+        _require_numeric(dataset, self.column)
         return dataset.with_frame(dataset.frame.with_columns(self._expr()))
 
     def describe(self) -> str:
@@ -550,16 +614,17 @@ class Standardize(Command):
     def to_polars(self, frame_var: str = "df") -> str:
         c = self.column
         return (
-            f"_m = {frame_var}.select(pl.col('{c}').mean()).item()\n"
-            f"_s = {frame_var}.select(pl.col('{c}').std()).item()\n"
-            f"{frame_var} = {frame_var}.with_columns((( pl.col('{c}') - _m) / _s).alias('{self.into}'))"
+            f"_m = {frame_var}.select(pl.col({c!r}).mean()).item()\n"
+            f"_s = {frame_var}.select(pl.col({c!r}).std()).item()\n"
+            f"{frame_var} = {frame_var}.with_columns("
+            f"((pl.col({c!r}) - _m) / (_s or 1)).alias({self.into!r}))"
         )
 
     def to_pandas(self, frame_var: str = "df") -> str:
         c = self.column
         return (
-            f"{frame_var}['{self.into}'] = "
-            f"({frame_var}['{c}'] - {frame_var}['{c}'].mean()) / {frame_var}['{c}'].std()"
+            f"{frame_var}[{self.into!r}] = "
+            f"({frame_var}[{c!r}] - {frame_var}[{c!r}].mean()) / ({frame_var}[{c!r}].std() or 1)"
         )
 
     def params(self) -> dict[str, Any]:
@@ -598,15 +663,15 @@ class Rank(Command):
 
     def to_polars(self, frame_var: str = "df") -> str:
         return (
-            f"{frame_var} = {frame_var}.with_columns(pl.col('{self.column}')"
-            f".rank(method={self.method!r}, descending={self.descending}).alias('{self.into}'))"
+            f"{frame_var} = {frame_var}.with_columns(pl.col({self.column!r})"
+            f".rank(method={self.method!r}, descending={self.descending}).alias({self.into!r}))"
         )
 
     def to_pandas(self, frame_var: str = "df") -> str:
         # pandas has no 'ordinal'; its 'first' method is the equivalent (ties broken by order).
         method = "first" if self.method == "ordinal" else self.method
         return (
-            f"{frame_var}['{self.into}'] = {frame_var}['{self.column}']"
+            f"{frame_var}[{self.into!r}] = {frame_var}[{self.column!r}]"
             f".rank(method={method!r}, ascending={not self.descending})"
         )
 

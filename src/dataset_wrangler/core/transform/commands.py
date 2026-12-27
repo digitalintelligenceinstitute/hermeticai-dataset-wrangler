@@ -10,10 +10,12 @@ whole pipeline can run over multi-GB data without materialising intermediate res
 
 from __future__ import annotations
 
+import re
 from typing import Any, ClassVar
 
 import polars as pl
 
+from dataset_wrangler.core import parsing
 from dataset_wrangler.core.engine.dataset import Dataset
 from dataset_wrangler.core.quality.text_clustering import DEFAULT_MODEL, cluster_texts
 from dataset_wrangler.core.transform.base import Command, register_command
@@ -39,6 +41,17 @@ _DTYPE_MAP: dict[str, pl.DataType] = {
 
 def _cols_repr(columns: list[str]) -> str:
     return ", ".join(columns)
+
+
+def _is_text(dtype: pl.DataType) -> bool:
+    return dtype == pl.String or dtype == pl.Categorical or dtype == pl.Enum
+
+
+def _sample_of(dataset: Dataset, column: str) -> pl.Series:
+    """A bounded, non-null sample of ``column``, for guessing the convention its text follows."""
+    return (
+        dataset.frame.select(pl.col(column).drop_nulls().head(20_000)).collect().get_column(column)
+    )
 
 
 # --------------------------------------------------------------------------------------------
@@ -169,13 +182,22 @@ class DropMissing(Command):
 
     def to_polars(self, frame_var: str = "df") -> str:
         if self.axis == "columns":
-            return f"# drop columns containing nulls\n{frame_var} = {frame_var}[[c for c in {frame_var}.columns if {frame_var}[c].null_count() == 0]]"
+            targets = repr(self.columns) if self.columns else f"{frame_var}.columns"
+            return (
+                f"{frame_var} = {frame_var}.drop("
+                f"[c for c in {targets} if {frame_var}[c].null_count() > 0])"
+            )
         return f"{frame_var} = {frame_var}.drop_nulls(subset={self.columns!r})"
 
     def to_pandas(self, frame_var: str = "df") -> str:
-        axis = 1 if self.axis == "columns" else 0
-        subset = f", subset={self.columns!r}" if self.columns and axis == 0 else ""
-        return f"{frame_var} = {frame_var}.dropna(axis={axis}{subset})"
+        if self.axis == "columns":
+            targets = repr(self.columns) if self.columns else f"{frame_var}.columns"
+            return (
+                f"{frame_var} = {frame_var}.drop("
+                f"columns=[c for c in {targets} if {frame_var}[c].isna().any()])"
+            )
+        subset = f"subset={self.columns!r}" if self.columns else ""
+        return f"{frame_var} = {frame_var}.dropna({subset})"
 
     def params(self) -> dict[str, Any]:
         return {"axis": self.axis, "columns": self.columns}
@@ -207,7 +229,9 @@ class FillMissing(Command):
             case "mean":
                 return col.fill_null(col.mean())
             case "mode":
-                return col.fill_null(col.mode().first())
+                # Polars counts nulls as a value, so they must go first or a mostly-empty column
+                # would be "filled" with null. Sorting makes a tie resolve the same way every time.
+                return col.fill_null(col.drop_nulls().mode().sort().first())
             case "ffill":
                 return col.forward_fill()
             case "bfill":
@@ -218,6 +242,8 @@ class FillMissing(Command):
                 raise ValueError(f"Unknown fill strategy: {self.strategy!r}")
 
     def apply(self, dataset: Dataset) -> Dataset:
+        if self.strategy == "constant":
+            self.value = _constant_for(self.value, dataset.dtype_of(self.column), self.column)
         return dataset.with_frame(dataset.frame.with_columns(self._expr().alias(self.column)))
 
     def describe(self) -> str:
@@ -226,18 +252,20 @@ class FillMissing(Command):
 
     def to_polars(self, frame_var: str = "df") -> str:
         mapping = {
-            "constant": f"pl.col('{self.column}').fill_null({self.value!r})",
-            "median": f"pl.col('{self.column}').fill_null(pl.col('{self.column}').median())",
-            "mean": f"pl.col('{self.column}').fill_null(pl.col('{self.column}').mean())",
-            "mode": f"pl.col('{self.column}').fill_null(pl.col('{self.column}').mode().first())",
-            "ffill": f"pl.col('{self.column}').forward_fill()",
-            "bfill": f"pl.col('{self.column}').backward_fill()",
-            "interpolate": f"pl.col('{self.column}').interpolate()",
+            "constant": f"pl.col({self.column!r}).fill_null({self.value!r})",
+            "median": f"pl.col({self.column!r}).fill_null(pl.col({self.column!r}).median())",
+            "mean": f"pl.col({self.column!r}).fill_null(pl.col({self.column!r}).mean())",
+            "mode": f"pl.col({self.column!r}).fill_null("
+                    f"pl.col({self.column!r}).drop_nulls().mode().sort().first())",
+            "ffill": f"pl.col({self.column!r}).forward_fill()",
+            "bfill": f"pl.col({self.column!r}).backward_fill()",
+            "interpolate": f"pl.col({self.column!r}).interpolate()",
         }
-        return f"{frame_var} = {frame_var}.with_columns({mapping[self.strategy]}.alias('{self.column}'))"
+        return f"{frame_var} = {frame_var}.with_columns({mapping[self.strategy]}.alias({self.column!r}))"
 
     def to_pandas(self, frame_var: str = "df") -> str:
-        c = f"{frame_var}['{self.column}']"
+        c = f"{frame_var}[{self.column!r}]"
+        inside = ", limit_area='inside'"  # like Polars, never extrapolate past the last value
         mapping = {
             "constant": f"{c} = {c}.fillna({self.value!r})",
             "median": f"{c} = {c}.fillna({c}.median())",
@@ -245,7 +273,7 @@ class FillMissing(Command):
             "mode": f"{c} = {c}.fillna({c}.mode().iloc[0])",
             "ffill": f"{c} = {c}.ffill()",
             "bfill": f"{c} = {c}.bfill()",
-            "interpolate": f"{c} = {c}.interpolate()",
+            "interpolate": f"{c} = {c}.interpolate(method='linear'{inside})",
         }
         return mapping[self.strategy]
 
@@ -261,6 +289,27 @@ class FillMissing(Command):
         )
 
 
+def _constant_for(value: Any, dtype: pl.DataType, column: str) -> Any:
+    """Return ``value`` as the column's own type.
+
+    Filling a numeric column with text would otherwise turn every number in it into text.
+    """
+    if value is None:
+        raise ValueError(f"A value is needed to fill the gaps in {column!r}.")
+    if _is_text(dtype):
+        return str(value)
+    if dtype.is_numeric() and isinstance(value, str):
+        text = pl.DataFrame({"v": [value]})
+        expr = parsing.int_expr if dtype.is_integer() else parsing.float_expr
+        value = text.select(expr("v", parsing.guess_decimal(text["v"]))).item()
+        if value is None:
+            raise ValueError(
+                f"{column!r} holds numbers, so it can only be filled with a number. "
+                f"Convert the column to text first to fill it with words."
+            )
+    return value
+
+
 # --------------------------------------------------------------------------------------------
 # Types & dates
 # --------------------------------------------------------------------------------------------
@@ -268,12 +317,26 @@ class FillMissing(Command):
 
 @register_command
 class CastType(Command):
+    """Convert a column to another type.
+
+    Text is *parsed* rather than cast, so ``3.500,75`` and ``3,500.75`` both become numbers.
+    ``decimal`` is the decimal mark the text uses; ``None`` works it out from the data the first
+    time the step runs and then records it, so a replayed pipeline always reads numbers the same
+    way.
+    """
+
     type_name: ClassVar[str] = "cast_type"
 
-    def __init__(self, column: str, to: str, strict: bool = False) -> None:
+    def __init__(self, column: str, to: str, strict: bool = False,
+                 decimal: str | None = None) -> None:
+        if decimal not in (None, ".", ","):
+            raise ValueError(f"The decimal mark must be '.' or ',', not {decimal!r}.")
         self.column = column
         self.to = to
         self.strict = strict
+        self.decimal = decimal
+        self._from_text = decimal is not None
+        self._dayfirst = True
 
     def _dtype(self) -> pl.DataType:
         key = self.to.lower()
@@ -282,48 +345,102 @@ class CastType(Command):
         return _DTYPE_MAP[key]
 
     def apply(self, dataset: Dataset) -> Dataset:
-        expr = pl.col(self.column).cast(self._dtype(), strict=self.strict)
-        return dataset.with_frame(dataset.frame.with_columns(expr.alias(self.column)))
+        dtype = self._dtype()
+        self._from_text = _is_text(dataset.dtype_of(self.column))
+        expr = pl.col(self.column).cast(dtype, strict=self.strict).alias(self.column)
+        if self._from_text and dtype in (pl.Int64, pl.Float64):
+            if self.decimal is None:
+                self.decimal = parsing.guess_decimal(_sample_of(dataset, self.column))
+            parse = parsing.int_expr if dtype == pl.Int64 else parsing.float_expr
+            expr = parse(self.column, self.decimal)
+        elif self._from_text and dtype == pl.Boolean:
+            expr = parsing.bool_expr(self.column)
+        elif self._from_text and dtype in (pl.Date, pl.Datetime):
+            self._dayfirst = parsing.guess_dayfirst(_sample_of(dataset, self.column))
+            expr = parsing.datetime_expr(self.column, self._dayfirst)
+            if dtype == pl.Date:
+                expr = expr.dt.date()
+        return dataset.with_frame(dataset.frame.with_columns(expr))
 
     def describe(self) -> str:
         return f"Convert '{self.column}' to {self.to}"
 
     def to_polars(self, frame_var: str = "df") -> str:
+        dtype = self._dtype()
+        if self._from_text and self.decimal and dtype in (pl.Int64, pl.Float64):
+            return parsing.number_code_polars(
+                self.column, self.decimal, integer=dtype == pl.Int64, frame_var=frame_var
+            )
+        if self._from_text and dtype == pl.Boolean:
+            return parsing.bool_code_polars(self.column, frame_var)
+        if self._from_text and dtype in (pl.Date, pl.Datetime):
+            return parsing.datetime_code_polars(
+                self.column, self._dayfirst, as_date=dtype == pl.Date, frame_var=frame_var
+            )
         return (
             f"{frame_var} = {frame_var}.with_columns("
-            f"pl.col('{self.column}').cast(pl.{self._dtype()!r}, strict={self.strict}))"
+            f"pl.col({self.column!r}).cast(pl.{self._dtype()!r}, strict={self.strict}))"
         )
 
     def to_pandas(self, frame_var: str = "df") -> str:
-        pandas_type = {"int": "Int64", "float": "float64", "string": "string",
-                       "bool": "boolean"}.get(self.to.lower(), self.to.lower())
-        return f"{frame_var}['{self.column}'] = {frame_var}['{self.column}'].astype('{pandas_type}')"
+        dtype = self._dtype()
+        c = f"{frame_var}[{self.column!r}]"
+        if self._from_text and self.decimal and dtype in (pl.Int64, pl.Float64):
+            return parsing.number_code_pandas(
+                self.column, self.decimal, integer=dtype == pl.Int64, frame_var=frame_var
+            )
+        if self._from_text and dtype == pl.Boolean:
+            return parsing.bool_code_pandas(self.column, frame_var)
+        if self._from_text and dtype in (pl.Date, pl.Datetime):
+            return parsing.datetime_code_pandas(
+                self.column, self._dayfirst, as_date=dtype == pl.Date, frame_var=frame_var
+            )
+        if dtype in (pl.Date, pl.Datetime):
+            return f"{c} = pd.to_datetime({c}, errors='coerce')"
+        if dtype == pl.Int64:  # Polars truncates; pandas would refuse to convert 2.7
+            return f"{c} = {c}.astype('Float64').map(int, na_action='ignore').astype('Int64')"
+        pandas_type = {pl.Float64: "Float64", pl.String: "string", pl.Boolean: "boolean",
+                       pl.Categorical: "category"}[dtype]
+        return f"{c} = {c}.astype({pandas_type!r})"
 
     def params(self) -> dict[str, Any]:
-        return {"column": self.column, "to": self.to, "strict": self.strict}
+        return {"column": self.column, "to": self.to, "strict": self.strict,
+                "decimal": self.decimal}
 
     @classmethod
     def from_params(cls, params: dict[str, Any]) -> "CastType":
-        return cls(column=params["column"], to=params["to"], strict=params.get("strict", False))
+        return cls(column=params["column"], to=params["to"], strict=params.get("strict", False),
+                   decimal=params.get("decimal"))
 
 
 @register_command
 class ParseDates(Command):
-    """Parse a string column into Date/Datetime, tolerating mixed input formats."""
+    """Parse a text column into Date/Datetime, tolerating several formats in the same column.
+
+    Without ``fmt`` every common layout is tried for each value. ``dayfirst`` decides how
+    ``03/04/2023`` is read; ``None`` works it out from the data the first time and records it.
+    """
 
     type_name: ClassVar[str] = "parse_dates"
 
-    def __init__(self, column: str, fmt: str | None = None, as_date: bool = False) -> None:
+    def __init__(self, column: str, fmt: str | None = None, as_date: bool = False,
+                 dayfirst: bool | None = None) -> None:
         self.column = column
-        self.fmt = fmt          # explicit format, or None to infer
+        self.fmt = fmt          # explicit format, or None to try the common ones
         self.as_date = as_date  # True -> Date, False -> Datetime
+        self.dayfirst = dayfirst
 
     def apply(self, dataset: Dataset) -> Dataset:
-        col = pl.col(self.column).cast(pl.String)
-        if self.as_date:
-            expr = col.str.to_date(format=self.fmt, strict=False)
+        if dataset.dtype_of(self.column).is_temporal():
+            expr = pl.col(self.column).cast(pl.Date if self.as_date else pl.Datetime("us"))
+        elif self.fmt:
+            expr = parsing.datetime_format_expr(self.column, self.fmt)
+            expr = expr.dt.date() if self.as_date else expr
         else:
-            expr = col.str.to_datetime(format=self.fmt, strict=False, exact=self.fmt is not None)
+            if self.dayfirst is None:
+                self.dayfirst = parsing.guess_dayfirst(_sample_of(dataset, self.column))
+            expr = parsing.datetime_expr(self.column, self.dayfirst)
+            expr = expr.dt.date() if self.as_date else expr
         return dataset.with_frame(dataset.frame.with_columns(expr.alias(self.column)))
 
     def describe(self) -> str:
@@ -332,26 +449,38 @@ class ParseDates(Command):
         return f"Parse '{self.column}' as {kind}{fmt}"
 
     def to_polars(self, frame_var: str = "df") -> str:
-        conv = "to_date" if self.as_date else "to_datetime"
+        if not self.fmt:
+            return parsing.datetime_code_polars(
+                self.column, self.dayfirst is not False, as_date=self.as_date, frame_var=frame_var
+            )
+        date = ".dt.date()" if self.as_date else ""
         return (
-            f"{frame_var} = {frame_var}.with_columns("
-            f"pl.col('{self.column}').cast(pl.String).str.{conv}(format={self.fmt!r}, strict=False))"
+            f"_d = pl.col({self.column!r}).cast(pl.String)"
+            f".str.to_datetime({self.fmt.replace('.%f', '%.f')!r}, strict=False, time_unit='us')\n"
+            f"_d = pl.when(_d.dt.year() >= 1000).then(_d)\n"
+            f"{frame_var} = {frame_var}.with_columns(_d{date}.alias({self.column!r}))"
         )
 
     def to_pandas(self, frame_var: str = "df") -> str:
-        fmt = f"format={self.fmt!r}, " if self.fmt else ""
+        if not self.fmt:
+            return parsing.datetime_code_pandas(
+                self.column, self.dayfirst is not False, as_date=self.as_date, frame_var=frame_var
+            )
+        date = ".dt.date" if self.as_date else ""
         return (
-            f"{frame_var}['{self.column}'] = pd.to_datetime("
-            f"{frame_var}['{self.column}'], {fmt}errors='coerce')"
+            f"{frame_var}[{self.column!r}] = pd.to_datetime("
+            f"{frame_var}[{self.column!r}], format={self.fmt!r}, errors='coerce'){date}"
         )
 
     def params(self) -> dict[str, Any]:
-        return {"column": self.column, "fmt": self.fmt, "as_date": self.as_date}
+        return {"column": self.column, "fmt": self.fmt, "as_date": self.as_date,
+                "dayfirst": self.dayfirst}
 
     @classmethod
     def from_params(cls, params: dict[str, Any]) -> "ParseDates":
         return cls(
-            column=params["column"], fmt=params.get("fmt"), as_date=params.get("as_date", False)
+            column=params["column"], fmt=params.get("fmt"), as_date=params.get("as_date", False),
+            dayfirst=params.get("dayfirst"),
         )
 
 
@@ -385,6 +514,9 @@ class CleanText(Command):
       ``squeeze_ws`` (collapse internal whitespace) · ``remove_accents`` (é→e) ·
       ``remove_punctuation`` · ``remove_emoji`` · ``remove_html`` (strip tags) ·
       ``remove_urls`` · ``remove_emails``.
+
+    ``turkish`` applies Turkish letter case (``I``↔``ı``, ``İ``↔``i``). ``None`` turns it on when
+    the column contains Turkish letters, and records the decision the first time the step runs.
     """
 
     type_name: ClassVar[str] = "clean_text"
@@ -394,9 +526,10 @@ class CleanText(Command):
         "remove_urls", "remove_emails",
     )
 
-    def __init__(self, column: str, operations: list[str]) -> None:
+    def __init__(self, column: str, operations: list[str], turkish: bool | None = None) -> None:
         self.column = column
         self.operations = [op for op in operations if op in self._OPS]
+        self.turkish = turkish
 
     def _expr(self) -> pl.Expr:
         expr = pl.col(self.column).cast(pl.String)
@@ -405,11 +538,11 @@ class CleanText(Command):
                 case "strip":
                     expr = expr.str.strip_chars()
                 case "lower":
-                    expr = expr.str.to_lowercase()
+                    expr = parsing.lower_expr(expr, bool(self.turkish))
                 case "upper":
-                    expr = expr.str.to_uppercase()
+                    expr = parsing.upper_expr(expr, bool(self.turkish))
                 case "title":
-                    expr = expr.str.to_titlecase()
+                    expr = parsing.title_expr(expr, bool(self.turkish))
                 case "normalize_unicode":
                     expr = expr.str.normalize("NFC")
                 case "squeeze_ws":
@@ -417,6 +550,8 @@ class CleanText(Command):
                 case "remove_accents":
                     # Decompose to base char + combining mark, then drop the marks.
                     expr = expr.str.normalize("NFKD").str.replace_all(r"\p{M}", "")
+                    # "ı" is a letter of its own, so it has no accent to decompose.
+                    expr = expr.str.replace_all("ı", "i", literal=True)
                 case "remove_punctuation":
                     expr = expr.str.replace_all(r"\p{P}", "")
                 case "remove_emoji":
@@ -430,21 +565,26 @@ class CleanText(Command):
         return expr
 
     def apply(self, dataset: Dataset) -> Dataset:
+        if self.turkish is None and {"lower", "upper", "title"} & set(self.operations):
+            sample = _sample_of(dataset, self.column)
+            self.turkish = parsing.looks_turkish(sample)
         return dataset.with_frame(dataset.frame.with_columns(self._expr().alias(self.column)))
 
     def describe(self) -> str:
         return f"Clean text in '{self.column}': {', '.join(self.operations)}"
 
     def to_polars(self, frame_var: str = "df") -> str:
-        chain = f"pl.col('{self.column}').cast(pl.String)"
+        chain = f"pl.col({self.column!r}).cast(pl.String)"
+        turkish = bool(self.turkish)
         method = {
             "strip": ".str.strip_chars()",
-            "lower": ".str.to_lowercase()",
-            "upper": ".str.to_uppercase()",
-            "title": ".str.to_titlecase()",
+            "lower": parsing.case_code_polars("lower", turkish),
+            "upper": parsing.case_code_polars("upper", turkish),
+            "title": parsing.case_code_polars("title", turkish),
             "normalize_unicode": ".str.normalize('NFC')",
             "squeeze_ws": ".str.replace_all(r'\\s+', ' ')",
-            "remove_accents": ".str.normalize('NFKD').str.replace_all(r'\\p{M}', '')",
+            "remove_accents": ".str.normalize('NFKD').str.replace_all(r'\\p{M}', '')"
+                              ".str.replace_all('ı', 'i', literal=True)",
             "remove_punctuation": ".str.replace_all(r'\\p{P}', '')",
             "remove_emoji": f".str.replace_all(r'{_EMOJI_POLARS}', '')",
             "remove_html": f".str.replace_all(r'{_HTML_RE}', '')",
@@ -453,25 +593,31 @@ class CleanText(Command):
         }
         for op in self.operations:
             chain += method[op]
-        return f"{frame_var} = {frame_var}.with_columns({chain}.alias('{self.column}'))"
+        return f"{frame_var} = {frame_var}.with_columns({chain}.alias({self.column!r}))"
 
     def to_pandas(self, frame_var: str = "df") -> str:
-        c = f"{frame_var}['{self.column}']"
+        c = f"{frame_var}[{self.column!r}]"
         lines = [f"{c} = {c}.astype('string')"]
         accents = (
             f"{c} = {c}.map(lambda s: ''.join(ch for ch in unicodedata.normalize('NFKD', s) "
-            f"if not unicodedata.combining(ch)) if isinstance(s, str) else s)"
+            f"if not unicodedata.category(ch).startswith('M')).replace('ı', 'i') "
+            f"if isinstance(s, str) else s)"
         )
+        turkish = bool(self.turkish)
         method = {
             "strip": f"{c} = {c}.str.strip()",
-            "lower": f"{c} = {c}.str.lower()",
-            "upper": f"{c} = {c}.str.upper()",
-            "title": f"{c} = {c}.str.title()",
+            "lower": f"{c} = {c}" + parsing.case_code_pandas("lower", turkish),
+            "upper": f"{c} = {c}" + parsing.case_code_pandas("upper", turkish),
+            "title": f"{c} = {c}" + parsing.case_code_pandas("title", turkish),
             "normalize_unicode": f"{c} = {c}.map(lambda s: unicodedata.normalize('NFC', s) if isinstance(s, str) else s)",
             "squeeze_ws": f"{c} = {c}.str.replace(r'\\s+', ' ', regex=True)",
             "remove_accents": accents,
-            "remove_punctuation": f"{c} = {c}.str.replace(r'[^\\w\\s]', '', regex=True)",
-            "remove_emoji": f"{c} = {c}.str.replace(r'{_EMOJI_PY}', '', regex=True)",
+            # Same definition as the app: every character in a Unicode punctuation category.
+            "remove_punctuation": (
+                f"{c} = {c}.map(lambda s: ''.join(ch for ch in s if not "
+                f"unicodedata.category(ch).startswith('P')) if isinstance(s, str) else s)"
+            ),
+            "remove_emoji": f"{c} = {c}.str.replace('{_EMOJI_PY}', '', regex=True)",
             "remove_html": f"{c} = {c}.str.replace(r'{_HTML_RE}', '', regex=True)",
             "remove_urls": f"{c} = {c}.str.replace(r'{_URL_RE}', '', regex=True)",
             "remove_emails": f"{c} = {c}.str.replace(r'{_EMAIL_RE}', '', regex=True)",
@@ -480,11 +626,22 @@ class CleanText(Command):
         return "\n".join(lines)
 
     def params(self) -> dict[str, Any]:
-        return {"column": self.column, "operations": self.operations}
+        return {"column": self.column, "operations": self.operations, "turkish": self.turkish}
 
     @classmethod
     def from_params(cls, params: dict[str, Any]) -> "CleanText":
-        return cls(column=params["column"], operations=params["operations"])
+        return cls(column=params["column"], operations=params["operations"],
+                   turkish=params.get("turkish"))
+
+
+def _python_replacement(replacement: str) -> str:
+    r"""Translate a Polars (Rust) replacement template to Python's: ``$1`` -> ``\g<1>``."""
+    out = re.sub(
+        r"\$(?:(\$)|\{(\w+)\}|(\w+))",
+        lambda m: "$" if m[1] else f"\\g<{m[2] or m[3]}>",
+        replacement.replace("\\", "\\\\"),
+    )
+    return out
 
 
 @register_command
@@ -513,14 +670,16 @@ class ReplaceRegex(Command):
         method = "replace_all" if self.all else "replace"
         return (
             f"{frame_var} = {frame_var}.with_columns("
-            f"pl.col('{self.column}').cast(pl.String)."
-            f"str.{method}({self.pattern!r}, {self.replacement!r}).alias('{self.column}'))"
+            f"pl.col({self.column!r}).cast(pl.String)."
+            f"str.{method}({self.pattern!r}, {self.replacement!r}).alias({self.column!r}))"
         )
 
     def to_pandas(self, frame_var: str = "df") -> str:
+        limit = "" if self.all else ", n=1"
         return (
-            f"{frame_var}['{self.column}'] = {frame_var}['{self.column}'].astype('string')."
-            f"str.replace({self.pattern!r}, {self.replacement!r}, regex=True)"
+            f"{frame_var}[{self.column!r}] = {frame_var}[{self.column!r}].astype('string')."
+            f"str.replace({self.pattern!r}, {_python_replacement(self.replacement)!r}, "
+            f"regex=True{limit})"
         )
 
     def params(self) -> dict[str, Any]:
@@ -561,20 +720,29 @@ class FilterRows(Command):
 
     def apply(self, dataset: Dataset) -> Dataset:
         ctx = pl.SQLContext(tbl=dataset.frame)
-        result = ctx.execute(f"SELECT * FROM tbl WHERE {self.predicate}")  # stays lazy
+        result = ctx.execute(self._query())  # stays lazy
         return dataset.with_frame(result)
 
     def describe(self) -> str:
         return f"Keep rows where: {self.predicate}"
 
+    def _query(self) -> str:
+        return f"SELECT * FROM tbl WHERE {self.predicate}"
+
     def to_polars(self, frame_var: str = "df") -> str:
         return (
-            f"{frame_var} = pl.SQLContext(tbl={frame_var}.lazy())."
-            f"execute(\"SELECT * FROM tbl WHERE {self.predicate}\").collect()"
+            f"{frame_var} = pl.SQLContext(tbl={frame_var}.lazy())"
+            f".execute({self._query()!r}).collect()"
         )
 
     def to_pandas(self, frame_var: str = "df") -> str:
-        return f"{frame_var} = {frame_var}.query({self.predicate!r})"
+        # DataFrame.query() speaks Python, not SQL (no AND / = / IS NULL), so run the very same SQL
+        # on the very same engine instead of translating it and risking a different answer.
+        return (
+            f"import polars as pl  # the filter is SQL, which pandas cannot evaluate itself\n"
+            f"{frame_var} = pl.SQLContext(tbl=pl.from_pandas({frame_var}).lazy())"
+            f".execute({self._query()!r}).collect().to_pandas()"
+        )
 
     def params(self) -> dict[str, Any]:
         return {"predicate": self.predicate}
@@ -631,24 +799,24 @@ class NumericToDatetime(Command):
     def to_polars(self, frame_var: str = "df") -> str:
         c = self.column
         if self.source in _EPOCH_UNITS:
-            body = f"pl.from_epoch(pl.col('{c}').cast(pl.Int64), time_unit={_EPOCH_UNITS[self.source]!r})"
+            body = f"pl.from_epoch(pl.col({c!r}).cast(pl.Int64), time_unit={_EPOCH_UNITS[self.source]!r})"
         else:
             body = (
                 f"(pl.datetime(1899, 12, 30) + pl.duration("
-                f"seconds=(pl.col('{c}').cast(pl.Float64) * 86400).round(0).cast(pl.Int64)))"
+                f"seconds=(pl.col({c!r}).cast(pl.Float64) * 86400).round(0).cast(pl.Int64)))"
             )
         if self.as_date:
             body += ".dt.date()"
-        return f"{frame_var} = {frame_var}.with_columns({body}.alias('{c}'))"
+        return f"{frame_var} = {frame_var}.with_columns({body}.alias({c!r}))"
 
     def to_pandas(self, frame_var: str = "df") -> str:
         c = self.column
         if self.source in _EPOCH_UNITS:
-            call = f"pd.to_datetime({frame_var}['{c}'], unit={_EPOCH_UNITS[self.source]!r})"
+            call = f"pd.to_datetime({frame_var}[{c!r}], unit={_EPOCH_UNITS[self.source]!r})"
         else:
-            call = f"pd.to_datetime({frame_var}['{c}'], unit='D', origin='1899-12-30')"
+            call = f"pd.to_datetime({frame_var}[{c!r}], unit='D', origin='1899-12-30')"
         expr = f"{call}.dt.date" if self.as_date else call
-        return f"{frame_var}['{c}'] = {expr}"
+        return f"{frame_var}[{c!r}] = {expr}"
 
     def params(self) -> dict[str, Any]:
         return {"column": self.column, "source": self.source, "as_date": self.as_date}
@@ -726,31 +894,54 @@ class TextClusterCommand(Command):
         n = self._n_themes if self._n_themes is not None else "?"
         return f"Clustered free-text responses in column {self.column} into {n} themes"
 
-    def to_polars(self, frame_var: str = "df") -> str:
+    def _cluster_code(self, texts: str) -> str:
+        """Code computing ``_ids`` the way :func:`cluster_texts` does (empty answers stay -1)."""
+        size = self.min_cluster_size
         return (
-            f"# Theme discovery for free-text column '{self.column}'.\n"
+            f"# Group the free-text answers in {self.column!r} into themes.\n"
+            f"import hdbscan\n"
+            f"import umap\n"
             f"from sentence_transformers import SentenceTransformer\n"
-            f"import umap, hdbscan\n"
-            f"_txt = {frame_var}['{self.column}'].fill_null('').to_list()\n"
-            f"_emb = SentenceTransformer({self.model_name!r}).encode(_txt, normalize_embeddings=True)\n"
-            f"_red = umap.UMAP(metric='cosine', random_state=42).fit_transform(_emb)\n"
-            f"_ids = hdbscan.HDBSCAN(min_cluster_size={self.min_cluster_size})"
-            f".fit_predict(_red)\n"
-            f"{frame_var} = {frame_var}.with_columns("
-            f"pl.Series('{self.column}_cluster_id', _ids))"
+            f"_txt = [str(_t or '').strip() for _t in {texts}]\n"
+            f"_rows = [_i for _i, _t in enumerate(_txt) if _t]\n"
+            f"_ids = [-1] * len(_txt)\n"
+            f"if len(_rows) >= {max(size, 3)}:\n"
+            f"    _emb = SentenceTransformer({self.model_name!r}).encode("
+            f"[_txt[_i] for _i in _rows], normalize_embeddings=True)\n"
+            f"    if len(_rows) > 7:\n"
+            f"        _emb = umap.UMAP(n_neighbors=min(15, len(_rows) - 1), n_components=5, "
+            f"metric='cosine', random_state=42).fit_transform(_emb)\n"
+            f"    _found = hdbscan.HDBSCAN(min_cluster_size={size}).fit_predict(_emb)\n"
+            f"    for _i, _id in zip(_rows, _found):\n"
+            f"        _ids[_i] = int(_id)\n"
         )
 
-    def to_pandas(self, frame_var: str = "df") -> str:
-        return (
-            f"# Theme discovery for free-text column '{self.column}'.\n"
-            f"from sentence_transformers import SentenceTransformer\n"
-            f"import umap, hdbscan\n"
-            f"_emb = SentenceTransformer({self.model_name!r})"
-            f".encode({frame_var}['{self.column}'].fillna('').tolist(), normalize_embeddings=True)\n"
-            f"_red = umap.UMAP(metric='cosine', random_state=42).fit_transform(_emb)\n"
-            f"{frame_var}['{self.column}_cluster_id'] = "
-            f"hdbscan.HDBSCAN(min_cluster_size={self.min_cluster_size}).fit_predict(_red)"
+    def to_polars(self, frame_var: str = "df") -> str:
+        code = self._cluster_code(f"{frame_var}[{self.column!r}].to_list()")
+        code += (
+            f"{frame_var} = {frame_var}.with_columns("
+            f"pl.Series({self.column + '_cluster_id'!r}, _ids, dtype=pl.Int32))"
         )
+        if self.labels:
+            code += (
+                f"\n_labels = {self.labels!r}\n"
+                f"{frame_var} = {frame_var}.with_columns(pl.Series("
+                f"{self.column + '_cluster_label'!r}, "
+                f"[_labels.get(_id, 'Uncategorized') for _id in _ids]))"
+            )
+        return code
+
+    def to_pandas(self, frame_var: str = "df") -> str:
+        c = f"{frame_var}[{self.column!r}]"
+        code = self._cluster_code(f"{c}.astype('object').where({c}.notna(), None)")
+        code += f"{frame_var}[{self.column + '_cluster_id'!r}] = _ids"
+        if self.labels:
+            code += (
+                f"\n_labels = {self.labels!r}\n"
+                f"{frame_var}[{self.column + '_cluster_label'!r}] = "
+                f"[_labels.get(_id, 'Uncategorized') for _id in _ids]"
+            )
+        return code
 
     def params(self) -> dict[str, Any]:
         return {

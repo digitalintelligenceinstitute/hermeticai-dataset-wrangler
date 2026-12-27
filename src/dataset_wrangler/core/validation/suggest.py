@@ -8,6 +8,8 @@ edits before saving the schema.
 
 from __future__ import annotations
 
+import polars as pl
+
 from dataset_wrangler.core.engine.dataset import Dataset
 from dataset_wrangler.core.profiling.models import ColumnProfile, DatasetProfile, SemanticType
 from dataset_wrangler.core.validation.models import Expectation, ExpectationKind
@@ -37,11 +39,13 @@ def suggest_expectations(dataset: Dataset, profile: DatasetProfile) -> list[Expe
     out: list[Expectation] = []
 
     for col in profile.columns:
-        out.extend(_suggest_for_column(col, is_key=col.name in keys))
+        out.extend(_suggest_for_column(dataset, col, is_key=col.name in keys))
     return out
 
 
-def _suggest_for_column(col: ColumnProfile, *, is_key: bool) -> list[Expectation]:
+def _suggest_for_column(
+    dataset: Dataset, col: ColumnProfile, *, is_key: bool
+) -> list[Expectation]:
     name = col.name
     items: list[Expectation] = []
 
@@ -70,8 +74,14 @@ def _suggest_for_column(col: ColumnProfile, *, is_key: bool) -> list[Expectation
     # Value set for small categoricals.
     if col.semantic_type in (SemanticType.CATEGORICAL, SemanticType.BOOLEAN) and (
         0 < col.unique <= _MAX_SET_VALUES
-    ) and col.most_common:
-        values = [value for value, _ in col.most_common]
+    ):
+        # Not ``col.most_common``: that is a top-10 from a sample, so with more categories the
+        # suggested rule would reject valid values from the very data it was derived from.
+        name_col = pl.col(name)
+        values = (
+            dataset.frame.select(name_col.drop_nulls().unique().sort()).collect()
+            .to_series().to_list()
+        )
         items.append(Expectation(ExpectationKind.IN_SET, name, {"values": values}))
 
     return items
