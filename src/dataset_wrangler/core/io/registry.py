@@ -92,9 +92,12 @@ def supported_write_extensions() -> list[str]:
     return sorted(_WRITERS)
 
 
-def read_filter_string() -> str:
-    """Build a Qt file-dialog filter string covering every registered read format."""
-    all_globs = " ".join(sorted(f"*{e}" for e in _READERS))
+def read_filter_string(*more: str) -> str:
+    """Build a Qt file-dialog filter string covering every registered read format.
+
+    ``more`` are extensions of other files that can be opened.
+    """
+    all_globs = " ".join(f"*{e}" for e in [*more, *sorted(_READERS)])
     parts = [f"{tr('io.all_supported')} ({all_globs})"]
     parts += _filters(_READERS)
     parts.append(f"{tr('io.all_files')} (*.*)")

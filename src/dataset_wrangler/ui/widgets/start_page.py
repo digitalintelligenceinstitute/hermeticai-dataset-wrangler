@@ -11,8 +11,6 @@ from dataset_wrangler.core.i18n import tr
 from dataset_wrangler.ui import theme
 
 _WIDTH = 440
-#: A small survey with the usual faults, to try things out on.
-SAMPLE = Path(__file__).resolve().parents[2] / "samples" / "customer_survey.csv"
 
 
 class StartPage(QWidget):

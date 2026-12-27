@@ -58,14 +58,20 @@ class ValidationDialog(QDialog):
         if session.profile is None and session.dataset is not None:
             session.recompute_profile()
 
-        self._expectations: list[Expectation] = (
+        suggested = (
             suggest_expectations(session.dataset, session.profile)
             if session.dataset is not None and session.profile is not None
             else []
         )
+        # The rules chosen earlier, then whatever else suits the data as it is now.
+        chosen = session.rules if session.rules is not None else suggested
+        known = [rule.to_dict() for rule in chosen]
+        self._expectations: list[Expectation] = [
+            *chosen, *(rule for rule in suggested if rule.to_dict() not in known)]
 
         self._build_ui()
-        self._populate_expectations()
+        self._populate_expectations(ticked=len(chosen))
+        self._untouched = known if session.rules is None else None
         self._refresh_score()
 
     # -- construction ---------------------------------------------------------------------
@@ -104,12 +110,14 @@ class ValidationDialog(QDialog):
         buttons.addWidget(close_btn)
         layout.addLayout(buttons)
 
-    def _populate_expectations(self) -> None:
+    def _populate_expectations(self, ticked: int) -> None:
+        """Show the rules, the first ``ticked`` of them as chosen."""
         self._table.setRowCount(len(self._expectations))
         for row, exp in enumerate(self._expectations):
             check = QTableWidgetItem()
             check.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
-            check.setCheckState(Qt.CheckState.Checked)
+            check.setCheckState(
+                Qt.CheckState.Checked if row < ticked else Qt.CheckState.Unchecked)
             check.setData(Qt.ItemDataRole.UserRole, exp)
             self._table.setItem(row, 0, check)
             self._table.setItem(row, 1, QTableWidgetItem(exp.describe()))
@@ -198,8 +206,17 @@ class ValidationDialog(QDialog):
             QMessageBox.warning(self, tr("validation.title"), tr("error.not_a_schema"))
             return
         self._expectations = expectations
-        self._populate_expectations()
+        self._populate_expectations(ticked=len(expectations))
         self._refresh_score()
+
+    def done(self, result: int) -> None:
+        """Remember the choice with the rest of the work, unless it is only the suggestion."""
+        chosen = self._checked_expectations()
+        if self._session.dataset is not None and (
+            [rule.to_dict() for rule in chosen] != self._untouched
+        ):
+            self._session.rules = chosen
+        super().done(result)
 
     def _export_schema(self) -> None:
         expectations = self._checked_expectations()

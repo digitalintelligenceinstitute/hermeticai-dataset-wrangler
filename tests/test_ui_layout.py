@@ -149,7 +149,7 @@ def test_changing_the_language_keeps_the_open_work(app, turkish: Path, monkeypat
     assert win.menuBar().actions()[0].text() == "Dosya"
     assert [d.windowTitle() for d in win._docks][1] == "Profil"
     assert win._table_model.rowCount() == 1
-    assert win._history_panel._list.count() == 1
+    assert win._history_panel._list.count() == 2
     win._on_undo()
     assert win._table_model.rowCount() == 2
     win.close()

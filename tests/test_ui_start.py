@@ -19,11 +19,11 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QPushButton  #
 from dataset_wrangler.core.config import AppSettings, load_settings  # noqa: E402
 from dataset_wrangler.core.engine import Dataset  # noqa: E402
 from dataset_wrangler.core.history import History  # noqa: E402
+from dataset_wrangler.core.samples import SAMPLE_SURVEY  # noqa: E402
 from dataset_wrangler.core.transform.commands import DropColumns  # noqa: E402
 from dataset_wrangler.ui.dialogs import FilterDialog  # noqa: E402
 from dataset_wrangler.ui.main_window import MainWindow  # noqa: E402
 from dataset_wrangler.ui.session import Session  # noqa: E402
-from dataset_wrangler.ui.widgets import SAMPLE  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -78,12 +78,12 @@ def test_the_sample_is_part_of_the_package() -> None:
     import tomllib
 
     root = Path(__file__).resolve().parents[1]
-    assert SAMPLE.is_relative_to(root / "src" / "dataset_wrangler")
+    assert SAMPLE_SURVEY.is_relative_to(root / "src" / "dataset_wrangler")
     settings = tomllib.loads((root / "pyproject.toml").read_text("utf-8"))
     package = root / "src" / "dataset_wrangler"
     shipped = [f for pattern in settings["tool"]["setuptools"]["package-data"]["dataset_wrangler"]
                for f in package.glob(pattern)]
-    assert SAMPLE in shipped
+    assert SAMPLE_SURVEY in shipped
     assert '"dataset_wrangler" / "samples"' in (
         root / "packaging" / "dataset_wrangler.spec").read_text("utf-8")
 

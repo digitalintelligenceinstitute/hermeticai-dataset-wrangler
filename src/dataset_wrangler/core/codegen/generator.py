@@ -86,6 +86,11 @@ def from_yaml_pipeline(text: str) -> list[Command]:
     steps = pipeline.get("steps") if isinstance(pipeline, dict) else None
     if not isinstance(steps, list) or not steps:
         raise ValueError(tr("error.not_a_pipeline"))
+    return commands_from(steps)
+
+
+def commands_from(steps: Sequence[object]) -> list[Command]:
+    """Rebuild commands from what :meth:`Command.to_dict` made of them."""
     commands = []
     for number, step in enumerate(steps, start=1):
         try:

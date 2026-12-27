@@ -46,7 +46,7 @@ from dataset_wrangler.ui.widgets import ColumnList, code_combo
 _MAX_ANSWERS = 40
 
 
-def _parse_code(text: str) -> int | float | str:
+def parse_code(text: str) -> int | float | str:
     """``99`` → 99, ``1,5`` → 1.5, ``yok`` → "yok"."""
     text = text.strip()
     try:
@@ -87,7 +87,7 @@ class MissingCodesDialog(StepDialog):
         self._columns.set_checked(columns)
 
     def _values(self) -> list[int | float | str]:
-        return [_parse_code(part) for part in self._codes.text().split(";") if part.strip()]
+        return [parse_code(part) for part in self._codes.text().split(";") if part.strip()]
 
     def problem(self) -> str:
         if not self._values():
@@ -155,7 +155,7 @@ class CodeAnswersDialog(StepDialog):
         total = min(codes) + max(codes)
         self._table.blockSignals(True)
         for row in range(self._table.rowCount()):
-            value = _parse_code(self._table.item(row, 1).text())
+            value = parse_code(self._table.item(row, 1).text())
             if not isinstance(value, str):
                 self._table.item(row, 1).setText(f"{total - value:g}")
         self._table.blockSignals(False)
@@ -164,7 +164,7 @@ class CodeAnswersDialog(StepDialog):
     def _codes(self) -> dict[str, int | float]:
         codes = {}
         for row in range(self._table.rowCount()):
-            value = _parse_code(self._table.item(row, 1).text())
+            value = parse_code(self._table.item(row, 1).text())
             if not isinstance(value, str):
                 codes[self._table.item(row, 0).text()] = value
         return codes
@@ -176,7 +176,7 @@ class CodeAnswersDialog(StepDialog):
             return tr("survey.too_many", n=_MAX_ANSWERS)
         for row in range(self._table.rowCount()):
             text = self._table.item(row, 1).text().strip()
-            if text and isinstance(_parse_code(text), str):
+            if text and isinstance(parse_code(text), str):
                 return tr("survey.not_a_number", text=text)
         if not self._codes():
             return tr("survey.need_numbers")
@@ -402,9 +402,9 @@ class ScaleDialog(StepDialog):
             self._alpha.setText("—")
             return
         if self._ends.stray:  # a verdict on a distorted value would mislead
-            self._alpha.setText(f"<b>{result.alpha:.3f}</b> — {tr('survey.distorted')}")
+            self._alpha.setText(f"<b>{result.alpha:.3f}</b> · {tr('survey.distorted')}")
             return
-        text = f"<b>{result.alpha:.3f}</b> — " + tr(_verdict(result.alpha)) + " " + tr(
+        text = f"<b>{result.alpha:.3f}</b> · " + tr(_verdict(result.alpha)) + " " + tr(
             "survey.used", n=grouped(result.n_used), total=grouped(result.n_total))
         negative = [columns[i] for i, item in enumerate(result.items)
                     if (item.rest_correlation or 0) < 0]

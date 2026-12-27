@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from dataset_wrangler.core.engine.dataset import Dataset
 from dataset_wrangler.core.profiling.models import DatasetProfile
 from dataset_wrangler.core.transform.base import Command, command_from_dict
+from dataset_wrangler.core.transform.change import ChangeSummary
 
 
 @dataclass
@@ -26,6 +27,8 @@ class HistoryEntry:
     result: Dataset
     #: Kept with the step so that moving through the history never has to compute it again.
     profile: DatasetProfile | None = None
+    #: What the step did to the data, as shown before it was applied.
+    change: ChangeSummary | None = None
 
     @property
     def description(self) -> str:
@@ -41,6 +44,10 @@ class History:
         self._entries: list[HistoryEntry] = []
         # Points at the last *applied* entry; -1 means "at the initial dataset".
         self._cursor = -1
+        # After earlier steps were changed or removed: the steps as they were before that (or, once
+        # that has been undone, as they were after it).
+        self._other: tuple[list[HistoryEntry], int] | None = None
+        self._rewritten = False
 
     # -- state ----------------------------------------------------------------------------
 
@@ -72,10 +79,11 @@ class History:
             self._entries[self._cursor].profile = profile
 
     def can_undo(self) -> bool:
-        return self._cursor >= 0
+        return self._cursor >= 0 or (self._other is not None and self._rewritten)
 
     def can_redo(self) -> bool:
-        return self._cursor < len(self._entries) - 1
+        return self._cursor < len(self._entries) - 1 or (
+            self._other is not None and not self._rewritten)
 
     def applied_commands(self) -> list[Command]:
         """Commands from the start up to (and including) the cursor — i.e. the live pipeline."""
@@ -103,34 +111,60 @@ class History:
         return self.record(command, new_dataset)
 
     def record(
-        self, command: Command, result: Dataset, profile: DatasetProfile | None = None
+        self, command: Command, result: Dataset, profile: DatasetProfile | None = None,
+        change: ChangeSummary | None = None,
     ) -> Dataset:
         """Append a step that has already been carried out on :attr:`current`."""
         # Discard the future if we had undone steps.
+        self._other = None
         del self._entries[self._cursor + 1 :]
-        self._entries.append(HistoryEntry(command=command, result=result, profile=profile))
+        self._entries.append(HistoryEntry(command, result, profile, change))
         self._cursor = len(self._entries) - 1
         return result
 
     def undo(self) -> Dataset:
-        if not self.can_undo():
-            return self.current
-        self._cursor -= 1
+        if self._other is not None and self._rewritten:
+            self._exchange()
+        elif self.can_undo():
+            self._other = None
+            self._cursor -= 1
         return self.current
 
     def redo(self) -> Dataset:
-        if not self.can_redo():
-            return self.current
-        self._cursor += 1
+        if self._other is not None and not self._rewritten:
+            self._exchange()
+        elif self.can_redo():
+            self._other = None
+            self._cursor += 1
         return self.current
+
+    def go_to(self, cursor: int) -> Dataset:
+        """Undo or redo until step ``cursor`` is the last one in force (-1: the file as opened)."""
+        self._other = None
+        self._cursor = min(len(self._entries) - 1, max(-1, cursor))
+        return self.current
+
+    def rewrite(self, start: int, entries: list[HistoryEntry]) -> Dataset:
+        """Put ``entries`` in the place of step ``start`` and all that followed. Can be undone."""
+        self._other, self._rewritten = (self._entries, self._cursor), True
+        self._entries = [*self._entries[:start], *entries]
+        self._cursor = len(self._entries) - 1
+        return self.current
+
+    def _exchange(self) -> None:
+        assert self._other is not None
+        now = (self._entries, self._cursor)
+        (self._entries, self._cursor), self._other = self._other, now
+        self._rewritten = not self._rewritten
 
     def reset(self, initial: Dataset | None = None) -> None:
         """Clear all history; optionally rebase on a new initial dataset."""
         if initial is not None:
             self._initial = initial
             self._initial_profile = None
-        self._entries.clear()
+        self._entries = []
         self._cursor = -1
+        self._other = None
 
     # -- pipeline (de)serialisation -------------------------------------------------------
 

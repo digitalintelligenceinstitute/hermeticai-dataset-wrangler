@@ -8,11 +8,10 @@ from dataset_wrangler.ui.widgets.combo import code_combo, keep_narrow, repopulat
 from dataset_wrangler.ui.widgets.filter_input import FilterInput
 from dataset_wrangler.ui.widgets.memory_note import MemoryNote
 from dataset_wrangler.ui.widgets.name_field import NameField, free_name
-from dataset_wrangler.ui.widgets.start_page import SAMPLE, StartPage
+from dataset_wrangler.ui.widgets.start_page import StartPage
 from dataset_wrangler.ui.widgets.work_strip import WorkStrip, duration_text
 
 __all__ = [
-    "SAMPLE",
     "CollapsibleSection",
     "ColumnFinder",
     "ColumnHeader",

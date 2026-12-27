@@ -3,6 +3,7 @@
 from dataset_wrangler.ui.dialogs.change_dialog import ChangeDialog, effects
 from dataset_wrangler.ui.dialogs.codebook_dialog import CodebookDialog
 from dataset_wrangler.ui.dialogs.download_question import allow_download
+from dataset_wrangler.ui.dialogs.edit_step_dialog import EditStepDialog
 from dataset_wrangler.ui.dialogs.filter_dialog import FilterDialog
 from dataset_wrangler.ui.dialogs.guide_dialog import GuideDialog
 from dataset_wrangler.ui.dialogs.import_dialog import ImportDialog, needs_import_dialog
@@ -28,6 +29,7 @@ __all__ = [
     "ChangeDialog",
     "CodeAnswersDialog",
     "CodebookDialog",
+    "EditStepDialog",
     "FilterDialog",
     "GroupByDialog",
     "GuideDialog",

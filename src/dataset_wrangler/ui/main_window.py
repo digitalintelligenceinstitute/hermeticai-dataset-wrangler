@@ -54,6 +54,8 @@ from dataset_wrangler.core.io import (
     write_filters,
 )
 from dataset_wrangler.core.progress import Task
+from dataset_wrangler.core.project import EXTENSION, read_project
+from dataset_wrangler.core.samples import SAMPLE_SURVEY
 from dataset_wrangler.core.transform.base import Command
 from dataset_wrangler.core.transform.commands import FilterRows
 from dataset_wrangler.core.transform.conditions import readable_condition
@@ -63,6 +65,7 @@ from dataset_wrangler.ui.dialogs import (
     ChangeDialog,
     CodeAnswersDialog,
     CodebookDialog,
+    EditStepDialog,
     FilterDialog,
     GroupByDialog,
     GuideDialog,
@@ -92,7 +95,6 @@ from dataset_wrangler.ui.panels import (
 )
 from dataset_wrangler.ui.session import Loaded, Prepared, Session
 from dataset_wrangler.ui.widgets import (
-    SAMPLE,
     ColumnFinder,
     ColumnHeader,
     FilterInput,
@@ -237,6 +239,9 @@ class MainWindow(QMainWindow):
 
         self._history_panel.undo_requested.connect(self._on_undo)
         self._history_panel.redo_requested.connect(self._on_redo)
+        self._history_panel.go_requested.connect(self._go_to_step)
+        self._history_panel.change_requested.connect(self._change_step)
+        self._history_panel.remove_requested.connect(self._remove_step)
         self._quality_panel.command_approved.connect(self._apply_command)
         self._assistant_panel.steps_approved.connect(self._apply_proposals)
 
@@ -269,8 +274,12 @@ class MainWindow(QMainWindow):
         file_menu.addAction(open_action)
         self._recent_menu = file_menu.addMenu(tr("menu.file.recent"))
 
+        keep_action = QAction(tr("menu.file.save_work"), self)
+        keep_action.setShortcut(QKeySequence.StandardKey.Save)
+        keep_action.triggered.connect(lambda: self._save_work())
+        file_menu.addAction(keep_action)
         save_action = QAction(tr("menu.file.save"), self)
-        save_action.setShortcut(QKeySequence.StandardKey.SaveAs)
+        save_action.setShortcut(QKeySequence("Ctrl+Shift+S"))
         save_action.triggered.connect(lambda: self._save_file())
         file_menu.addAction(save_action)
 
@@ -297,7 +306,7 @@ class MainWindow(QMainWindow):
         exit_action = QAction(tr("menu.file.exit"), self)
         exit_action.triggered.connect(self.close)
         file_menu.addAction(exit_action)
-        self._need_data += [save_action, export_menu.menuAction(), load_action]
+        self._need_data += [keep_action, save_action, export_menu.menuAction(), load_action]
 
         edit_menu = menubar.addMenu(tr("menu.edit"))
         undo_action = QAction(tr("history.undo"), self)
@@ -512,8 +521,9 @@ class MainWindow(QMainWindow):
         box.setWindowTitle(tr("app.title"))
         box.setText(tr("unsaved.title"))
         box.setInformativeText(tr("unsaved.text"))
-        box.setStandardButtons(buttons.Save | buttons.Discard | buttons.Cancel)
-        box.button(buttons.Save).setText(tr("unsaved.save"))
+        box.setStandardButtons(buttons.Save | buttons.SaveAll | buttons.Discard | buttons.Cancel)
+        box.button(buttons.Save).setText(tr("menu.file.save_work"))
+        box.button(buttons.SaveAll).setText(tr("menu.file.save"))
         box.button(buttons.Discard).setText(tr("unsaved.discard"))
         box.button(buttons.Cancel).setText(tr("unsaved.cancel"))
         box.setDefaultButton(buttons.Save)
@@ -527,8 +537,16 @@ class MainWindow(QMainWindow):
         answer = self._ask_about_unsaved()
         if answer == QMessageBox.StandardButton.Discard:
             proceed()
-        elif answer == QMessageBox.StandardButton.Save:
-            self._save_file(then=proceed)
+        else:
+            self._save_as_answered(answer, proceed)
+
+    def _save_as_answered(
+        self, answer: QMessageBox.StandardButton, then: Callable[[], None]
+    ) -> None:
+        if answer == QMessageBox.StandardButton.Save:
+            self._save_work(then)
+        elif answer == QMessageBox.StandardButton.SaveAll:
+            self._save_file(then)
 
     # -- file IO --------------------------------------------------------------------------
 
@@ -541,7 +559,7 @@ class MainWindow(QMainWindow):
     def _choose_file(self) -> None:
         start_dir = self.session.settings.last_directory or str(Path.home())
         path, _ = QFileDialog.getOpenFileName(
-            self, tr("menu.file.open"), start_dir, read_filter_string()
+            self, tr("menu.file.open"), start_dir, read_filter_string(EXTENSION)
         )
         if not path:
             return
@@ -549,6 +567,9 @@ class MainWindow(QMainWindow):
 
     def _open_path(self, path: str) -> None:
         """Open a file whose unsaved predecessor has been taken care of."""
+        if Path(path).suffix.lower() == EXTENSION:
+            self._load_work(path)
+            return
         if not needs_import_dialog(Path(path)):
             self._load_file(path)
             return
@@ -568,9 +589,35 @@ class MainWindow(QMainWindow):
             failed=lambda error: self._show_error(tr("error.open_failed", error=error)),
         )
 
+    def _load_work(self, path: str, source: str | None = None) -> None:
+        """Go on with work saved earlier: read its data and carry out its steps."""
+        try:
+            data = Path(source) if source else read_project(Path(path)).locate(Path(path))
+        except (OSError, ValueError) as exc:
+            self._show_error(tr("error.open_failed", error=explain(exc)))
+            return
+        if not data.exists():
+            box = QMessageBox(QMessageBox.Icon.Question, tr("app.title"),
+                              tr("project.source_missing", path=data), parent=self)
+            box.setStandardButtons(QMessageBox.StandardButton.Open | QMessageBox.StandardButton.Cancel)
+            box.button(QMessageBox.StandardButton.Open).setText(tr("project.locate"))
+            box.button(QMessageBox.StandardButton.Cancel).setText(tr("unsaved.cancel"))
+            if QMessageBox.StandardButton(box.exec()) == QMessageBox.StandardButton.Open:
+                found, _ = QFileDialog.getOpenFileName(
+                    self, tr("project.locate"), str(Path(path).parent), read_filter_string())
+                if found:
+                    self._load_work(path, found)
+            return
+        self._run(
+            lambda: self.session.load_project(path, source),
+            lambda loaded: self._on_loaded(path, loaded),
+            message=tr("status.loading", name=Path(path).name),
+            failed=lambda error: self._show_error(tr("error.open_failed", error=error)),
+        )
+
     def _on_loaded(self, path: str, loaded: Loaded) -> None:
         self.session.adopt(loaded)
-        if Path(path) != SAMPLE:
+        if Path(path) != SAMPLE_SURVEY:
             self._remember_directory(path)
             self._remember_file(path)
         # Proposals and answers about the previous file do not apply to this one.
@@ -582,11 +629,16 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             tr("status.loaded", rows=grouped(ov.n_rows), cols=grouped(ov.n_columns))
         )
+        notes = [tr("project.source_changed")] if loaded.source_changed else []
+        if loaded.problem:
+            notes.append(tr("project.steps_left", problem=loaded.problem))
+        if notes:
+            QMessageBox.information(self, tr("app.title"), "\n\n".join(notes))
 
     # Three more ways to a file than the file dialog.
 
     def _open_sample(self) -> None:
-        self._when_safe(lambda: self._load_file(str(SAMPLE)))
+        self._when_safe(lambda: self._load_file(str(SAMPLE_SURVEY)))
 
     def _open_recent(self, path: str) -> None:
         if not Path(path).exists():
@@ -610,7 +662,7 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _dropped_file(event: QDropEvent) -> str:
         """The first file that can be opened, or nothing."""
-        known = supported_read_extensions()
+        known = [EXTENSION, *supported_read_extensions()]
         paths = (url.toLocalFile() for url in event.mimeData().urls())
         return next((path for path in paths if Path(path).suffix.lower() in known), "")
 
@@ -641,6 +693,41 @@ class MainWindow(QMainWindow):
         self.session.settings.last_directory = str(Path(path).parent)
         save_settings(self.session.settings)
 
+    def _save_work(self, then: Callable[[], None] | None = None) -> None:
+        """Save the steps and where the data is; ``then`` runs only if that worked."""
+        dataset = self.session.dataset
+        if dataset is None or self._busy:
+            self.statusBar().showMessage(tr("status.busy" if self._busy else "assistant.no_dataset"))
+            return
+        path = self.session.project_path
+        if path is None:
+            source = dataset.source_path
+            # Next to the data, so that the two stay together.
+            folder = source.parent if source is not None and source != SAMPLE_SURVEY else (
+                Path(self.session.settings.last_directory or Path.home()))
+            chosen, _ = QFileDialog.getSaveFileName(
+                self, tr("menu.file.save_work"), str(folder / f"{dataset.name}{EXTENSION}"),
+                f"{tr('project.kind')} (*{EXTENSION})",
+            )
+            if not chosen:
+                return
+            path = Path(chosen)
+            if path.suffix.lower() != EXTENSION:
+                path = path.with_name(path.name + EXTENSION)
+                if path.exists() and not self._may_overwrite(path):
+                    return
+        try:
+            self.session.save_project(path)
+        except (OSError, RuntimeError) as exc:
+            self._show_error(tr("error.save_failed", error=explain(exc)))
+            return
+        self._remember_directory(str(path))
+        self._remember_file(str(path))
+        self._update_title()
+        self.statusBar().showMessage(tr("status.saved", path=path))
+        if then is not None:
+            then()
+
     def _save_file(self, then: Callable[[], None] | None = None) -> None:
         """Ask for a file name and save; ``then`` runs only if the data was really saved."""
         dataset = self.session.dataset
@@ -663,7 +750,8 @@ class MainWindow(QMainWindow):
             return
 
         def saved(notes: list[str]) -> None:
-            self.session.mark_saved()
+            if self.session.project_path is None:  # the work file does not have the steps yet
+                self.session.mark_saved()
             self._remember_directory(str(path))
             self._update_title()
             if notes:
@@ -755,8 +843,8 @@ class MainWindow(QMainWindow):
             what = steps[0].command.describe() if len(steps) == 1 else tr(
                 "change.applied_steps", n=len(steps)
             )
-            effect = " · ".join(effects(steps[-1].change)) if len(steps) == 1 else ""
-            self.statusBar().showMessage(f"{what} — {effect}" if effect else what)
+            effect = " · ".join(effects(steps[-1].change, done=True)) if len(steps) == 1 else ""
+            self.statusBar().showMessage(f"{what} · {effect}" if effect else what)
             report(True, "")
 
         started = self._run(
@@ -852,6 +940,54 @@ class MainWindow(QMainWindow):
             self.session.redo()
             self._refresh_after_moving()
 
+    # -- earlier steps --------------------------------------------------------------------
+
+    def _go_to_step(self, step: int) -> None:
+        if not self._busy and self.session.history is not None:
+            self.session.history.go_to(step)
+            self._refresh_after_moving()
+
+    def _change_step(self, index: int) -> None:
+        history = self.session.history
+        if self._busy or history is None:
+            return
+        entries = history.entries()
+        base = entries[index - 1].result if index else history.initial
+        dialog = EditStepDialog(base, entries[index].command, self)
+        if dialog.exec() == EditStepDialog.DialogCode.Accepted:
+            self._revise(index, dialog.command())
+
+    def _remove_step(self, index: int) -> None:
+        self._revise(index, None)
+
+    def _revise(self, index: int, command: Command | None) -> None:
+        """Change a step (or take it out) and carry out the later ones again, all or none."""
+        history = self.session.history
+        if history is None:
+            return
+        old = history.entries()[index].command
+        if command is not None and not allow_download(
+            command.download_bytes(history.current), self
+        ):
+            return
+
+        def done(steps: list[Prepared]) -> None:
+            if steps:
+                key = "revise.removed" if command is None else "revise.changed"
+                intro = tr(key, step=old.describe(), n=len(steps) - (command is not None))
+                dialog = ChangeDialog(steps, intro=intro, parent=self)
+                if dialog.exec() != ChangeDialog.DialogCode.Accepted:
+                    return
+            self.session.commit_revision(index, steps)
+            self._refresh_after_moving()
+            self.statusBar().showMessage(tr(
+                "revise.done_removed" if command is None else "revise.done_changed", n=index + 1))
+
+        self._run(
+            lambda: self.session.prepare_revision(index, command), done,
+            message=tr("status.applying", step=(command or old).describe()),
+        )
+
     def _refresh_after_moving(self) -> None:
         if self.session.profile is not None:
             self._refresh_all()
@@ -903,10 +1039,12 @@ class MainWindow(QMainWindow):
         )
 
     def _update_title(self) -> None:
-        name = f"{theme.APP_NAME} — {tr('app.subtitle')}"
+        name = f"{theme.APP_NAME} · {tr('app.subtitle')}"
         dataset = self.session.dataset
+        project = self.session.project_path
+        open_file = project.stem if project is not None else dataset.name if dataset else ""
         # Qt shows "[*]" as an asterisk while the window is marked as modified.
-        self.setWindowTitle(f"{dataset.name}[*] — {name}" if dataset is not None else name)
+        self.setWindowTitle(f"{open_file}[*] · {name}" if open_file else name)
         self.setWindowModified(dataset is not None and self.session.has_unsaved_steps())
 
     # -- exports --------------------------------------------------------------------------
@@ -948,8 +1086,7 @@ class MainWindow(QMainWindow):
             answer = self._ask_about_unsaved()
             if answer != QMessageBox.StandardButton.Discard:
                 event.ignore()
-                if answer == QMessageBox.StandardButton.Save:
-                    self._save_file(then=self._close_for_good)
+                self._save_as_answered(answer, self._close_for_good)
                 return
         ui = self.session.settings.ui
         ui.window_geometry = self.saveGeometry().toBase64().data().decode()
@@ -965,7 +1102,8 @@ class MainWindow(QMainWindow):
 
     def _close_for_good(self) -> None:
         self._closing = True
-        self.close()
+        # Not now: a window that is just being asked to close ignores a second request.
+        QTimer.singleShot(0, self, self.close)
 
     def _open_settings(self) -> None:
         settings = self.session.settings
@@ -985,12 +1123,14 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, tr("app.title"), tr("assistant.no_dataset"))
             return
         CodebookDialog(self.session, self).exec()
+        self._update_title()  # descriptions are part of the work
 
     def _open_validation(self) -> None:
         if self.session.dataset is None:
             QMessageBox.information(self, tr("app.title"), tr("assistant.no_dataset"))
             return
         ValidationDialog(self.session, self).exec()
+        self._update_title()  # so are the chosen rules
 
     def _show_about(self) -> None:
         pal = theme.current()

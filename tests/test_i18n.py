@@ -48,6 +48,29 @@ def test_the_guide_names_menus_as_they_are(lang) -> None:
         assert any(m.startswith(entry) for m in menus), path
 
 
+def test_turkish_is_punctuated_as_people_write_it() -> None:
+    """No semicolons or long dashes, which make a text read like a translation."""
+    pytest.importorskip("PySide6")
+    from dataset_wrangler.ui.dialogs import guide_dialog
+
+    guide = re.sub(r"<[^>]*>|&\w+;", "", guide_dialog._GUIDE_TR)
+    texts = {**LOCALES["tr"], "guide": guide}
+    del texts["import.separator.semicolon"]  # names the character
+    assert [key for key, text in texts.items() if ";" in text or "—" in text] == []
+
+
+def test_what_a_step_does_can_be_told_before_and_after() -> None:
+    pytest.importorskip("PySide6")
+    import inspect
+
+    from dataset_wrangler.ui.dialogs import effects
+
+    parts = re.findall(r"{area}\.(\w+)", inspect.getsource(effects))
+    assert len(parts) == 11
+    for lang, texts in LOCALES.items():
+        assert all(f"{area}.{part}" in texts for area in ("change", "done") for part in parts), lang
+
+
 def test_every_verdict_on_alpha_has_a_text() -> None:
     pytest.importorskip("PySide6")
     from dataset_wrangler.ui.dialogs.survey_dialogs import _verdict

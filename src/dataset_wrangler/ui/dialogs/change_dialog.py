@@ -24,40 +24,45 @@ from dataset_wrangler.ui import theme
 from dataset_wrangler.ui.session import Prepared
 
 
-def effects(change: ChangeSummary) -> list[str]:
-    """The consequences of a step, one short sentence each, losses first."""
+def effects(change: ChangeSummary, *, done: bool = False) -> list[str]:
+    """The consequences of a step, one short sentence each, losses first.
+
+    They are what will happen or, with ``done``, what has happened.
+    """
+    area = "done" if done else "change"
     if change.is_empty:
-        return [tr("change.nothing")]
+        return [tr(f"{area}.nothing")]
     lines = []
     if change.rebuilt:
-        return [tr("change.rebuilt", before=grouped(change.rows_before), after=grouped(change.rows_after),
-                   added=len(change.added), removed=len(change.removed))]
+        return [tr(f"{area}.rebuilt", before=grouped(change.rows_before),
+                   after=grouped(change.rows_after), added=len(change.added),
+                   removed=len(change.removed))]
     if change.rows_removed:
-        lines.append(tr("change.rows_removed", n=grouped(change.rows_removed),
+        lines.append(tr(f"{area}.rows_removed", n=grouped(change.rows_removed),
                         left=grouped(change.rows_after)))
     if change.removed:
-        lines.append(tr("change.removed", n=len(change.removed), names=_names(change.removed)))
+        lines.append(tr(f"{area}.removed", n=len(change.removed), names=_names(change.removed)))
     if change.blanked:
-        lines.append(tr("change.blanked", n=grouped(change.blanked)))
+        lines.append(tr(f"{area}.blanked", n=grouped(change.blanked)))
     if change.renamed:
         pairs = [f"{a} → {b}" for a, b in change.renamed.items()]
-        lines.append(tr("change.renamed", names=_names(pairs)))
+        lines.append(tr(f"{area}.renamed", names=_names(pairs)))
     if change.added:
-        lines.append(tr("change.added", n=len(change.added), names=_names(change.added)))
+        lines.append(tr(f"{area}.added", n=len(change.added), names=_names(change.added)))
     if change.reordered:
-        lines.append(tr("change.reordered"))
+        lines.append(tr(f"{area}.reordered"))
     filled = sum(c.filled for c in change.columns)
     if filled:
-        lines.append(tr("change.filled", n=grouped(filled)))
+        lines.append(tr(f"{area}.filled", n=grouped(filled)))
     edited = sum((c.changed or 0) - c.blanked - c.filled for c in change.columns if c.changed)
     if edited:
-        lines.append(tr("change.edited", n=grouped(edited)))
+        lines.append(tr(f"{area}.edited", n=grouped(edited)))
     for column in change.columns:
         if column.type_changed:
             old, new = type_term(column.old_type), type_term(column.new_type)
             if old == new:  # e.g. Int32 and Int64
                 old, new = str(column.old_type), str(column.new_type)
-            lines.append(tr("change.type", column=column.name, old=old, new=new))
+            lines.append(tr(f"{area}.type", column=column.name, old=old, new=new))
     return lines
 
 
@@ -69,12 +74,15 @@ class ChangeDialog(QDialog):
     """Ask whether to apply prepared steps. Works for one step and for a whole pipeline."""
 
     def __init__(
-        self, steps: list[Prepared], *, offer_fewer: bool = False, parent: QWidget | None = None
+        self, steps: list[Prepared], *, offer_fewer: bool = False, intro: str = "",
+        parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("change.title"))
         self.resize(640, 420 if len(steps) > 1 or steps[0].change.columns else 200)
         layout = QVBoxLayout(self)
+        if intro:
+            layout.addWidget(_wrapped(intro))
         if len(steps) == 1:
             self._show_step(layout, steps[0])
         else:

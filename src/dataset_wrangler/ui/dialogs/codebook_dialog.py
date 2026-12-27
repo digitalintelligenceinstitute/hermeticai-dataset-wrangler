@@ -30,7 +30,7 @@ from dataset_wrangler.core.codebook import (
     to_json,
     to_markdown,
 )
-from dataset_wrangler.core.codebook.enrich import enrich_dictionary
+from dataset_wrangler.core.codebook.enrich import apply_enrichment, enrich_dictionary
 from dataset_wrangler.core.i18n import LANGUAGE_NAMES, Translator, available_languages, tr
 from dataset_wrangler.ui.session import Session
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
@@ -52,6 +52,8 @@ class CodebookDialog(QDialog):
             if session.dataset is not None and session.profile is not None
             else None
         )
+        if self._dictionary is not None:  # written in an earlier session, or before a step
+            apply_enrichment(self._dictionary, session.descriptions)
 
         self._build_ui()
         self._render()
@@ -148,6 +150,13 @@ class CodebookDialog(QDialog):
             self._status.setText(tr("codebook.not_enriched"))
             return
         self._status.setText(tr("codebook.enriched", count=updated))
+        assert self._dictionary is not None
+        for variable in self._dictionary.variables:
+            if variable.enriched:
+                self._session.descriptions[variable.name] = {
+                    "description": variable.description,
+                    "measurement_level": variable.measurement_level,
+                }
         self._render()
 
     def _on_enrich_failed(self, error: str) -> None:

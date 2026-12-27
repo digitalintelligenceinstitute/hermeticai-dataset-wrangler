@@ -292,7 +292,7 @@ class QualityPanel(QWidget):
                 uncertain = value in cluster.uncertain
                 text = f"{value!r} ({grouped(count)})"
                 if uncertain:
-                    text += f"  — {tr('quality.variant_check')}"
+                    text += f"  · {tr('quality.variant_check')}"
                 child = QTreeWidgetItem([text])
                 child.setData(0, Qt.ItemDataRole.UserRole, value)
                 child.setFlags(child.flags() | Qt.ItemFlag.ItemIsUserCheckable)

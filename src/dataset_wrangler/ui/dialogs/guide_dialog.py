@@ -53,9 +53,10 @@ _GUIDE_EN = """
 research datasets. Nothing leaves your computer.</p>
 
 <h3 style="color:{heading}">1 · Load your data</h3>
-<p><b>File → Open dataset…</b> — CSV, TSV, Excel, Parquet, Feather, JSON/JSONL, SPSS (.sav),
-Stata (.dta). For text and Excel files a preview shows how the file will be read; change the
-separator, encoding or sheet there if it looks wrong. A full profile is generated automatically.</p>
+<p>Drop a file on the window or choose <b>File → Open…</b>. CSV, TSV, Excel, Parquet, Feather,
+JSON/JSONL, SPSS (.sav) and Stata (.dta) can be read. For text and Excel files a preview shows how the
+file will be read; change the separator, encoding or sheet there if it looks wrong. No data at hand?
+<b>Try it with a sample survey</b> on the first page opens a small made-up one.</p>
 
 <h3 style="color:{heading}">2 · Read the profile</h3>
 <p>The <b>Profile</b> panel (right) shows rows, columns, duplicates, candidate keys, and for each column its
@@ -77,8 +78,13 @@ type, fill blanks or sort. The <b>Transform</b> menu sorts, splits and merges co
 <p>Before a step is applied, you see <b>what will change</b>: how many rows go, how many values change
 or become blank, with examples. Under <b>File → Settings</b> you can have this only for steps that
 lose data.</p>
-<p>The <b>filter bar</b> above the table runs SQL-style conditions, e.g. <i>age &gt; 35 AND
-country = 'USA'</i>.</p>
+<p>A step that takes longer shows its progress under the table. <b>Cancel</b> there gives the window back
+at once and leaves the data as it was.</p>
+
+<h3 style="color:{heading}">Keep only some rows</h3>
+<p><b>Choose…</b> beside the filter bar puts a condition together from lists: the column, "is", "is at
+least" or "is blank", and a value. If you know SQL, write the condition into the bar yourself, e.g.
+<i>age &gt; 35 AND country = 'USA'</i>; column names are completed as you type.</p>
 
 <h3 style="color:{heading}">Questionnaires — Survey menu</h3>
 <ol>
@@ -102,19 +108,33 @@ ready-to-paste <b>LaTeX</b> snippet.</p>
 Turkish (export to Markdown, HTML, JSON). <b>Documentation → Validation</b> shows a data-quality score and checks; the
 rules can be saved and loaded again for the next data set.</p>
 
-<h3 style="color:{heading}">6 · Reproduce everything</h3>
-<p>Every step is undoable (<b>Edit</b> menu / History panel) and exportable as a runnable Polars or
-pandas script, or as YAML (<b>File → Export steps</b>). When next year's data arrives, open it and
-choose <b>File → Apply saved steps…</b>: all steps of the YAML file run, or none if one does not
-fit.</p>
+<h3 style="color:{heading}">6 · Correct an earlier step</h3>
+<p>The <b>History</b> panel lists every step. Select one to see what it changed. <b>Go here</b> shows the
+table as it was at that point, <b>Change…</b> opens its settings, and <b>Take out</b> leaves it out. The
+later steps then run again on the new result. If one of them no longer fits, you are told which one, and
+nothing is changed. <b>Undo</b> takes back a correction too.</p>
+
+<h3 style="color:{heading}">7 · Go on another day</h3>
+<p><b>File → Save work</b> (Ctrl+S) writes a small <i>.hermetic</i> file with your steps, validation
+rules and variable descriptions. Open it like any other file, and the table, the History and Undo are as
+you left them. The data itself is not in it: keep the original data file, best in the same folder. To
+pass on the cleaned table, use <b>File → Save data as…</b>.</p>
+
+<h3 style="color:{heading}">8 · Reproduce everything</h3>
+<p>All steps can be exported as a runnable Polars or pandas script, or as YAML (<b>File → Export
+steps</b>). When next year's data arrives, open it and choose <b>File → Apply saved steps…</b>: all
+steps of the YAML file run, or none if one does not fit.</p>
 
 <h3 style="color:{heading}">The AI assistant</h3>
 <p>The <b>AI Assistant</b> panel uses a language model on your own computer. In <b>File →
 Settings</b>, choose <b>This program</b> and a model you have downloaded (for example with LM Studio,
 which does not have to be open), or connect to a running server such as LM Studio or Ollama; load a
 model there with a context length of 8,192 or more. The assistant <i>proposes</i> changes with
-rationale and risks — nothing is applied until you click <b>Apply</b>. An answer can take half a
-minute or longer; <b>Stop</b> ends the wait.</p>
+rationale and risks — nothing is applied until you click <b>Apply</b>. Proposals that build on each
+other can be applied together with <b>Apply all</b>. An answer can take half a minute or longer;
+<b>Stop</b> ends the wait.</p>
+<p>Loaded models need several GB of memory. The status bar names them, and <b>Free memory</b> there
+removes them at once; otherwise this happens after a while without use.</p>
 
 <h3 style="color:{heading}">Appearance</h3>
 <p>Use the <b>View</b> menu to switch <b>theme</b> (Dark / Light) and <b>font size</b>, and to
@@ -122,80 +142,110 @@ show or hide any panel.</p>
 """
 
 _GUIDE_TR = """
-<p style="color:{muted}">Araştırma veri kümelerini temizlemek ve anlamak için yerelde çalışan,
-yapay zekâ destekli bir çalışma ortamı. Hiçbir veri bilgisayarınızdan çıkmaz.</p>
+<p style="color:{muted}">Araştırma verilerini temizlemek ve anlamak için geliştirilmiş, yapay zekâ
+destekli bir çalışma ortamı. Bütün işlemler bilgisayarınızda yapılır, verileriniz dışarı çıkmaz.</p>
 
 <h3 style="color:{heading}">1 · Veriyi yükleyin</h3>
-<p><b>Dosya → Veri seti aç…</b> — CSV, TSV, Excel, Parquet, Feather, JSON/JSONL, SPSS (.sav),
-Stata (.dta). Metin ve Excel dosyalarında önce dosyanın nasıl okunacağını gösteren bir önizleme
-açılır; yanlış görünüyorsa ayırıcıyı, karakter kodlamasını ya da sayfayı orada değiştirin. Yüklenince
-otomatik olarak tam bir profil çıkar.</p>
+<p>Dosyayı pencereye sürükleyin ya da <b>Dosya → Aç…</b> ile seçin. CSV, TSV, Excel, Parquet, Feather,
+JSON/JSONL, SPSS (.sav) ve Stata (.dta) dosyaları açılabilir. Metin ve Excel dosyalarında önce nasıl
+okunacağını gösteren bir önizleme gelir. Yanlış görünüyorsa ayırıcıyı, karakter kodlamasını ya da
+sayfayı orada değiştirin. Elinizde veri yoksa ilk sayfadaki <b>Örnek bir anketle deneyin</b> düğmesi
+küçük, uydurma bir anket açar.</p>
 
 <h3 style="color:{heading}">2 · Profili okuyun</h3>
-<p><b>Profil</b> paneli (sağda) satır ve sütun sayısını, yinelenen satırları, olası anahtarları ve her
-sütunun türünü, eksik değer oranını ve uyarılarını (fazla boşluk, bozuk tarih, sabit ya da boş sütun…)
-gösterir. Bir satıra tıklayınca o sütun tabloda görünür. Geniş tablolarda <b>Ctrl+F</b> ile sütunu
+<p>Sağdaki <b>Profil</b> panelinde satır ve sütun sayısı, yinelenen satırlar ve olası anahtarlar yer alır.
+Her sütunun türü, eksik değer oranı ve uyarıları da (fazla boşluk, bozuk tarih, sabit ya da boş sütun)
+buradadır. Bir satıra tıklayınca o sütun tabloda görünür. Geniş tablolarda <b>Ctrl+F</b> ile sütunu
 adının bir bölümünden bulabilirsiniz.</p>
 
-<h3 style="color:{heading}">3 · Temizle & yeniden şekillendir — Kalite Araçları (solda)</h3>
+<h3 style="color:{heading}">3 · Kalite araçlarıyla temizleyin</h3>
+<p>Soldaki panelde şu araçlar bulunur:</p>
 <ul>
-<li><b>Aykırı değerler</b> — IQR / Z-skor / Isolation Forest → işaretle, sil, kırp veya boşalt.</li>
-<li><b>Kategori varyantları</b> — <i>New York / new york / NEW YORK</i>'u tek değere birleştir.</li>
-<li><b>Metin temizleme</b> — kırp, harf durumu, aksan / noktalama / emoji / HTML / URL / e-posta kaldır.</li>
-<li><b>Sayısal → tarih</b> — Unix zaman damgası ve Excel serial tarihlerini tespit et ve dönüştür.</li>
-<li><b>Kodlama</b> — label / one-hot kodlama, kutulama, normalize, standardize, sıralama.</li>
-<li><b>Akıllı doldurma (AI)</b> — bir sütunun eksik değerlerini diğerlerinden tahmin et.</li>
-<li><b>Serbest metin kümeleme</b> — açık uçlu yanıtları temalara ayır.</li>
+<li><b>Aykırı değerler:</b> IQR, Z-skor ya da Isolation Forest ile bulunur. İşaretlenebilir, silinebilir,
+kırpılabilir ya da boşaltılabilir.</li>
+<li><b>Kategori varyantları:</b> <i>New York / new york / NEW YORK</i> gibi farklı yazımları tek değerde
+birleştirir.</li>
+<li><b>Metin temizleme:</b> Fazla boşlukları, aksanları, noktalamayı, emojileri, HTML etiketlerini,
+bağlantıları ve e-posta adreslerini kaldırır, büyük ve küçük harfi düzenler.</li>
+<li><b>Sayısal → tarih:</b> Sayı olarak saklanmış tarihleri (Unix zaman damgası, Excel seri tarihi) tanır
+ve dönüştürür.</li>
+<li><b>Kodlama:</b> Kategorileri sayıya çevirir (label, one-hot), değerleri aralıklara böler, ölçekler ve
+sıralar.</li>
+<li><b>Akıllı doldurma (AI):</b> Bir sütunun eksik değerlerini diğer sütunlardan tahmin eder.</li>
+<li><b>Serbest metin kümeleme:</b> Açık uçlu yanıtları temalara ayırır.</li>
 </ul>
 <p><b>Sütun başlığındaki ▾ işaretine tıklayarak</b> (ya da başlığa sağ tıklayarak) sütunu yeniden
 adlandırabilir, silebilir, tipini değiştirebilir, boşluklarını doldurabilir ya da ona göre
 sıralayabilirsiniz. <b>Dönüştür</b> menüsünde sıralama, sütun bölme ve birleştirme, gruplama, satırları
 sütunlara ve sütunları satırlara çevirme bulunur.</p>
-<p>Bir adım uygulanmadan önce <b>neyin değişeceğini</b> görürsünüz: kaç satır silinecek, kaç değer
-değişecek ya da boşalacak, örnekleriyle. <b>Dosya → Ayarlar</b> bölümünden bunun yalnızca veri kaybı
-olacaksa gösterilmesini seçebilirsiniz.</p>
-<p>Tablonun üstündeki <b>filtre çubuğu</b> SQL tarzı koşullar çalıştırır, ör. <i>age &gt; 35 AND
-country = 'USA'</i>.</p>
+<p>Bir adım uygulanmadan önce <b>neyin değişeceğini</b> görürsünüz. Kaç satırın silineceği, kaç değerin
+değişeceği ya da boşalacağı örneklerle gösterilir. <b>Dosya → Ayarlar</b> bölümünden bunun yalnızca veri
+kaybı olacaksa sorulmasını seçebilirsiniz.</p>
+<p>Uzun süren bir adımın ilerlemesi tablonun altında görünür. Oradaki <b>Vazgeç</b> düğmesi pencereyi hemen
+kullanıma açar, veri olduğu gibi kalır.</p>
 
-<h3 style="color:{heading}">Anket verisi — Anket menüsü</h3>
+<h3 style="color:{heading}">Yalnızca bazı satırlarla çalışmak</h3>
+<p>Filtre çubuğunun yanındaki <b>Koşul seç…</b> düğmesiyle koşulu listelerden kurabilirsiniz. Sütunu,
+karşılaştırmayı ("eşittir", "en az", "boş" gibi) ve değeri seçmeniz yeter. SQL biliyorsanız koşulu çubuğa
+kendiniz de yazabilirsiniz, örneğin <i>yas &gt; 35 AND sehir = 'Ankara'</i>. Sütun adları siz yazarken
+tamamlanır.</p>
+
+<h3 style="color:{heading}">Anket verisi için neler var?</h3>
+<p><b>Anket</b> menüsündeki araçları şu sırayla kullanın:</p>
 <ol>
-<li><b>Eksik değer kodları</b> — 99 ya da "cevap yok" gibi değerleri boş değere çevirir. Önce bunu yapın;
-bu kodlar bütün ortalamaları bozar.</li>
-<li><b>Yanıtları sayıya çevir</b> — "Kesinlikle katılmıyorum … Kesinlikle katılıyorum" → 1 … 5. Sırayı
-kontrol edin.</li>
-<li><b>Ölçek: güvenirlik ve puan</b> — bir ölçeğin maddelerini işaretleyince Cronbach alfayı görürsünüz.
-Eksi madde–toplam korelasyonu çoğu zaman maddenin ters ifade edildiğini gösterir: <i>Ters</i> kutusunu
-işaretleyin. Devam edince ters kodlanan maddeler ve her kişinin puanı tabloya eklenir. <i>Toplam</i>
-seçiliyse, madde atlamış kişinin puanı yanıtlarının ortalaması çarpı madde sayısıdır.</li>
-<li><b>Maddeleri ters kodla</b> — aynı ters çevirmeyi tek başına yapar.</li>
+<li><b>Eksik değer kodları:</b> 99 ya da "cevap yok" gibi değerleri boş değere çevirir. Bu kodlar bütün
+ortalamaları bozduğu için önce bunu yapın.</li>
+<li><b>Yanıtları sayıya çevir:</b> "Kesinlikle katılmıyorum" ile "Kesinlikle katılıyorum" arasındaki
+yanıtlara 1 ile 5 arasında sayılar verir. Sırayı kontrol edin.</li>
+<li><b>Ölçek: güvenirlik ve puan:</b> Bir ölçeğin maddelerini işaretleyince Cronbach alfayı görürsünüz.
+Eksi madde–toplam korelasyonu çoğu zaman maddenin ters ifade edildiğini gösterir. O maddede <i>Ters</i>
+kutusunu işaretleyin. Devam edince ters kodlanan maddeler ve her kişinin puanı tabloya eklenir.
+<i>Toplam</i> seçiliyse, madde atlamış kişinin puanı yanıtlarının ortalaması çarpı madde sayısıdır.</li>
+<li><b>Maddeleri ters kodla:</b> Aynı ters çevirmeyi tek başına yapar.</li>
 </ol>
 
-<h3 style="color:{heading}">4 · Görselleştirin</h3>
-<p><b>Görselleştirme</b> sekmesi (tablonun yanında) yayına hazır APA grafikleri üretir — histogram, kutu,
-çubuk, dağılım, eksik-değer haritası, korelasyon matrisi — ve PNG / PDF / SVG / PGF olarak, ayrıca
-yapıştırmaya hazır <b>LaTeX</b> koduyla dışa aktarır.</p>
+<h3 style="color:{heading}">4 · Grafik hazırlayın</h3>
+<p>Tablonun yanındaki <b>Görselleştirme</b> sekmesi yayına hazır APA grafikleri üretir. Histogram, kutu,
+çubuk ve dağılım grafiklerinin yanı sıra eksik değer haritası ve korelasyon matrisi de çizilebilir.
+Grafikler PNG, PDF, SVG ya da PGF olarak, yapıştırmaya hazır <b>LaTeX</b> koduyla birlikte
+kaydedilebilir.</p>
 
-<h3 style="color:{heading}">5 · Belgele & doğrula</h3>
+<h3 style="color:{heading}">5 · Veriyi belgeleyin ve denetleyin</h3>
 <p><b>Dokümantasyon → Kod kitabı oluştur</b> Türkçe ya da İngilizce veri sözlüğü veya APA kod kitabı
-hazırlar (Markdown, HTML, JSON).
-<b>Dokümantasyon → Doğrulama</b> veri kalitesi skorunu ve kontrolleri gösterir; kuralları kaydedip bir
-sonraki veri setinde yeniden yükleyebilirsiniz.</p>
+hazırlar (Markdown, HTML, JSON). <b>Dokümantasyon → Doğrulama</b> veri kalitesi puanını ve kontrolleri
+gösterir. Kuralları kaydedip bir sonraki veri setinde yeniden yükleyebilirsiniz.</p>
 
-<h3 style="color:{heading}">6 · Her şeyi tekrarlanabilir kılın</h3>
-<p>Her adım geri alınabilir (<b>Düzen</b> menüsü / Geçmiş paneli) ve çalıştırılabilir bir Polars ya
-da pandas betiği veya YAML olarak dışa aktarılabilir (<b>Dosya → Adımları dışa aktar</b>). Gelecek
-yılın verisi geldiğinde dosyayı açıp <b>Dosya → Kayıtlı adımları uygula…</b> deyin: YAML dosyasındaki
-adımların hepsi uygulanır, biri uymuyorsa hiçbiri uygulanmaz.</p>
+<h3 style="color:{heading}">6 · Eski bir adımı düzeltmek</h3>
+<p><b>Geçmiş</b> panelinde bütün adımlar sıralanır. Birini seçince neyi değiştirdiği yazılır. <b>Buraya
+dön</b> tablonun o andaki hâlini gösterir, <b>Değiştir…</b> adımın ayarlarını açar, <b>Çıkar</b> ise adımı
+aradan alır. Sonraki adımlar yeni sonuç üzerinde yeniden uygulanır. Biri artık uymuyorsa hangisi olduğunu
+görürsünüz ve hiçbir şey değişmez. <b>Geri al</b> yaptığınız düzeltmeyi de geri alır.</p>
+
+<h3 style="color:{heading}">7 · Ertesi gün kaldığınız yerden sürdürün</h3>
+<p><b>Dosya → Çalışmayı kaydet</b> (Ctrl+S) adımlarınızı, doğrulama kurallarınızı ve değişken
+açıklamalarınızı küçük bir <i>.hermetic</i> dosyasına yazar. Bu dosyayı diğerleri gibi açtığınızda tablo,
+geçmiş ve geri alma bıraktığınız gibi gelir. Verinin kendisi bu dosyada bulunmaz. Özgün veri dosyasını
+saklayın, en iyisi ikisini aynı klasörde tutmaktır. Temizlenmiş tabloyu başkasına vermek için <b>Dosya →
+Veriyi farklı kaydet…</b> seçeneğini kullanın.</p>
+
+<h3 style="color:{heading}">8 · Aynı adımları yeni veride kullanın</h3>
+<p>Adımların tümü çalıştırılabilir bir Polars ya da pandas betiği veya YAML olarak dışa aktarılabilir
+(<b>Dosya → Adımları dışa aktar</b>). Gelecek yılın verisi geldiğinde dosyayı açıp <b>Dosya → Kayıtlı
+adımları uygula…</b> deyin. YAML dosyasındaki adımların hepsi uygulanır, biri uymuyorsa hiçbiri
+uygulanmaz.</p>
 
 <h3 style="color:{heading}">Yapay zekâ asistanı</h3>
 <p><b>Yapay Zekâ Asistanı</b> paneli kendi bilgisayarınızdaki bir dil modelini kullanır. <b>Dosya →
-Ayarlar</b> bölümünde <b>Bu uygulama</b>'yı ve indirdiğiniz bir modeli seçin (örneğin LM Studio ile
-indirdiğiniz; LM Studio'nun açık olması gerekmez) ya da LM Studio, Ollama gibi çalışan bir sunucuya
-bağlanın; orada modeli en az 8192 bağlam uzunluğuyla yükleyin. Asistan değişiklikleri gerekçe ve
-risklerle <i>önerir</i>; siz <b>Uygula</b>'ya basana kadar hiçbir şey uygulanmaz. Yanıt yarım dakika
-ya da daha uzun sürebilir; <b>Durdur</b> beklemeyi bitirir.</p>
+Ayarlar</b> bölümünde <b>Bu uygulama</b> seçeneğini ve indirdiğiniz bir modeli seçin. Modeli LM Studio ile
+indirdiyseniz LM Studio'nun açık olması gerekmez. Dilerseniz LM Studio ya da Ollama gibi çalışan bir
+sunucuya da bağlanabilirsiniz. O durumda modeli en az 8192 bağlam uzunluğuyla yükleyin.</p>
+<p>Asistan değişiklikleri gerekçesi ve riskleriyle <i>önerir</i>. Siz <b>Uygula</b> düğmesine basana kadar
+hiçbir şey değişmez. Birbirini izleyen önerileri <b>Hepsini uygula</b> ile tek seferde uygulayabilirsiniz.
+Yanıt yarım dakika ya da daha uzun sürebilir. <b>Durdur</b> beklemeyi bitirir.</p>
+<p>Yüklü modeller birkaç GB bellek kullanır. Adları durum çubuğunda yazar, yanındaki <b>Belleği boşalt</b>
+düğmesi onları hemen bellekten çıkarır. Bir süre kullanılmayan modeller kendiliğinden çıkarılır.</p>
 
 <h3 style="color:{heading}">Görünüm</h3>
-<p><b>Görünüm</b> menüsünden <b>tema</b> (Koyu / Açık) ve <b>yazı boyutu</b> değiştirebilir, panelleri
+<p><b>Görünüm</b> menüsünden <b>temayı</b> (Koyu / Açık) ve <b>yazı boyutunu</b> değiştirebilir, panelleri
 gösterip gizleyebilirsiniz.</p>
 """

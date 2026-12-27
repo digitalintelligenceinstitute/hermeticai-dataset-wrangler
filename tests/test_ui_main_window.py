@@ -215,7 +215,7 @@ def test_closing_asks_about_unsaved_steps(app, window, dialogs, tmp_path: Path) 
     dialogs.answer = Button.Cancel
     assert window.close() is False and window.isVisible()
 
-    dialogs.answer = Button.Save
+    dialogs.answer = Button.SaveAll  # the data
     dialogs.file = (str(tmp_path / "kept.csv"), "")
     window.close()
     pump(app)
