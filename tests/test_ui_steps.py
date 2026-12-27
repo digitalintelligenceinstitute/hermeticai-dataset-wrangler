@@ -147,11 +147,11 @@ def _choose(menu: QMenu, *path: str) -> None:
 
 
 def test_column_menu(app, window, dialogs) -> None:
-    applied = []
+    applied, filtered = [], []
 
     def menu(column: str) -> QMenu:
         return build_column_menu(
-            window.session, column, applied.append, window._use_in_filter, window)
+            window.session, column, applied.append, filtered.append, window)
 
     dialogs.text = "yaş 'grubu'"
     _choose(menu("no"), "Rename…")
@@ -169,8 +169,8 @@ def test_column_menu(app, window, dialogs) -> None:
 
     fill = next(a for a in menu("no").actions() if a.text().startswith("Fill blanks"))
     assert not fill.isEnabled()  # nothing is missing there
-    _choose(menu('no'), "Use in the filter")
-    assert window._filter_input.text() == '"no" '
+    _choose(menu("no"), "Filter by this column…")
+    assert filtered == ["no"]
 
 
 # -- forms ----------------------------------------------------------------------------------

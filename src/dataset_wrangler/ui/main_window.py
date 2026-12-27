@@ -10,11 +10,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QByteArray, QPoint, Qt, QThreadPool
+from PySide6.QtCore import QByteArray, QPoint, Qt, QThreadPool, QTimer
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QCloseEvent,
+    QDragEnterEvent,
+    QDropEvent,
     QKeySequence,
     QShowEvent,
 )
@@ -24,10 +26,10 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QStackedWidget,
     QTableView,
     QTabWidget,
     QVBoxLayout,
@@ -45,6 +47,7 @@ from dataset_wrangler.core.errors import explain
 from dataset_wrangler.core.i18n import grouped, set_language, tr
 from dataset_wrangler.core.io import (
     read_filter_string,
+    supported_read_extensions,
     supported_write_extensions,
     with_known_extension,
     write_filter_for,
@@ -53,12 +56,14 @@ from dataset_wrangler.core.io import (
 from dataset_wrangler.core.progress import Task
 from dataset_wrangler.core.transform.base import Command
 from dataset_wrangler.core.transform.commands import FilterRows
+from dataset_wrangler.core.transform.conditions import readable_condition
 from dataset_wrangler.ui import theme
 from dataset_wrangler.ui.column_menu import build_column_menu
 from dataset_wrangler.ui.dialogs import (
     ChangeDialog,
     CodeAnswersDialog,
     CodebookDialog,
+    FilterDialog,
     GroupByDialog,
     GuideDialog,
     ImportDialog,
@@ -86,8 +91,18 @@ from dataset_wrangler.ui.panels import (
     VizPanel,
 )
 from dataset_wrangler.ui.session import Loaded, Prepared, Session
-from dataset_wrangler.ui.widgets import ColumnFinder, ColumnHeader, MemoryNote, WorkStrip
+from dataset_wrangler.ui.widgets import (
+    SAMPLE,
+    ColumnFinder,
+    ColumnHeader,
+    FilterInput,
+    MemoryNote,
+    StartPage,
+    WorkStrip,
+)
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
+
+_RECENT_FILES = 5
 
 
 class MainWindow(QMainWindow):
@@ -100,9 +115,11 @@ class MainWindow(QMainWindow):
         self._shown = False
         self._closing = False  # True once the user has decided what happens to unsaved steps
         self._docks: list[QDockWidget] = []  # for the View menu's show/hide toggles
+        self._need_data: list[QAction] = []  # menu entries that make no sense without data
 
         self.setWindowIcon(theme.brand_icon())
         self.setDockNestingEnabled(True)
+        self.setAcceptDrops(True)
         self._build()
         self._default_state = self.saveState()
         self._restore_window()
@@ -113,6 +130,8 @@ class MainWindow(QMainWindow):
         self._build_panels()
         self._build_menus()
         self._build_status_bar()
+        self._show_recent()
+        self._show_what_is_possible()
 
     def _rebuild(self) -> None:
         """Create every widget again, e.g. in another language, and keep the open work."""
@@ -121,6 +140,7 @@ class MainWindow(QMainWindow):
             self.removeDockWidget(dock)
             dock.deleteLater()
         self._docks.clear()
+        self._need_data.clear()
         self.menuBar().clear()
         self._build()
         self.restoreState(state)
@@ -162,14 +182,18 @@ class MainWindow(QMainWindow):
 
         # SQL-like filter bar.
         filter_row = QHBoxLayout()
-        self._filter_input = QLineEdit()
+        self._filter_input = FilterInput()
         self._filter_input.setPlaceholderText(tr("filter.placeholder"))
         self._filter_input.returnPressed.connect(self._apply_filter)
         filter_btn = QPushButton(tr("filter.apply"))
         filter_btn.setProperty("primary", True)
         filter_btn.clicked.connect(self._apply_filter)
+        choose_btn = QPushButton(tr("filter.build"))
+        choose_btn.setToolTip(tr("filter.build_hint"))
+        choose_btn.clicked.connect(lambda: self._choose_filter())
         filter_row.addWidget(self._filter_input)
         filter_row.addWidget(filter_btn)
+        filter_row.addWidget(choose_btn)
         layout.addLayout(filter_row)
 
         self._table_view = QTableView()
@@ -195,7 +219,14 @@ class MainWindow(QMainWindow):
         self._tabs.setDocumentMode(True)
         self._tabs.addTab(data_tab, tr("panel.data"))
         self._tabs.addTab(self._viz_panel, tr("panel.visualization"))
-        self.setCentralWidget(self._tabs)
+        self._start_page = StartPage()
+        self._start_page.open_requested.connect(self._open_file)
+        self._start_page.sample_requested.connect(self._open_sample)
+        self._start_page.path_chosen.connect(self._open_recent)
+        self._pages = QStackedWidget()
+        self._pages.addWidget(self._start_page)
+        self._pages.addWidget(self._tabs)
+        self.setCentralWidget(self._pages)
 
     def _build_panels(self) -> None:
         self._profile_panel = ProfilePanel()
@@ -236,6 +267,7 @@ class MainWindow(QMainWindow):
         open_action.setShortcut(QKeySequence.StandardKey.Open)
         open_action.triggered.connect(self._open_file)
         file_menu.addAction(open_action)
+        self._recent_menu = file_menu.addMenu(tr("menu.file.recent"))
 
         save_action = QAction(tr("menu.file.save"), self)
         save_action.setShortcut(QKeySequence.StandardKey.SaveAs)
@@ -265,6 +297,7 @@ class MainWindow(QMainWindow):
         exit_action = QAction(tr("menu.file.exit"), self)
         exit_action.triggered.connect(self.close)
         file_menu.addAction(exit_action)
+        self._need_data += [save_action, export_menu.menuAction(), load_action]
 
         edit_menu = menubar.addMenu(tr("menu.edit"))
         undo_action = QAction(tr("history.undo"), self)
@@ -280,6 +313,7 @@ class MainWindow(QMainWindow):
         find_action.setShortcut(QKeySequence.StandardKey.Find)
         find_action.triggered.connect(self._find_column)
         edit_menu.addAction(find_action)
+        self._need_data += [undo_action, redo_action, find_action]
 
         for title, entries in (
             ("menu.transform", (
@@ -294,6 +328,7 @@ class MainWindow(QMainWindow):
             )),
         ):
             menu = menubar.addMenu(tr(title))
+            self._need_data.append(menu.menuAction())
             for label, dialog in entries:
                 action = QAction(tr(label), self)
                 action.triggered.connect(lambda _=False, d=dialog: self._open_step_dialog(d))
@@ -309,6 +344,7 @@ class MainWindow(QMainWindow):
         validation_action = QAction(tr("menu.docs.validation"), self)
         validation_action.triggered.connect(self._open_validation)
         docs_menu.addAction(validation_action)
+        self._need_data += [codebook_action, validation_action]
 
         guide_action = QAction(tr("menu.docs.guide"), self)
         guide_action.triggered.connect(self._open_guide)
@@ -509,6 +545,10 @@ class MainWindow(QMainWindow):
         )
         if not path:
             return
+        self._open_path(path)
+
+    def _open_path(self, path: str) -> None:
+        """Open a file whose unsaved predecessor has been taken care of."""
         if not needs_import_dialog(Path(path)):
             self._load_file(path)
             return
@@ -530,7 +570,9 @@ class MainWindow(QMainWindow):
 
     def _on_loaded(self, path: str, loaded: Loaded) -> None:
         self.session.adopt(loaded)
-        self._remember_directory(path)
+        if Path(path) != SAMPLE:
+            self._remember_directory(path)
+            self._remember_file(path)
         # Proposals and answers about the previous file do not apply to this one.
         self._assistant_panel.reset()
         self._filter_input.clear()
@@ -540,6 +582,60 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             tr("status.loaded", rows=grouped(ov.n_rows), cols=grouped(ov.n_columns))
         )
+
+    # Three more ways to a file than the file dialog.
+
+    def _open_sample(self) -> None:
+        self._when_safe(lambda: self._load_file(str(SAMPLE)))
+
+    def _open_recent(self, path: str) -> None:
+        if not Path(path).exists():
+            self._forget_file(path)
+            self._show_error(tr("start.gone", path=path))
+            return
+        self._when_safe(lambda: self._open_path(path))
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 - Qt override
+        if self._dropped_file(event):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802 - Qt override
+        path = self._dropped_file(event)
+        if not path:
+            return
+        event.acceptProposedAction()
+        # Not now: the program the file comes from waits until this has returned.
+        QTimer.singleShot(0, self, lambda: self._when_safe(lambda: self._open_path(path)))
+
+    @staticmethod
+    def _dropped_file(event: QDropEvent) -> str:
+        """The first file that can be opened, or nothing."""
+        known = supported_read_extensions()
+        paths = (url.toLocalFile() for url in event.mimeData().urls())
+        return next((path for path in paths if Path(path).suffix.lower() in known), "")
+
+    def _remember_file(self, path: str) -> None:
+        others = [known for known in self.session.settings.recent_files if known != path]
+        self.session.settings.recent_files = [path, *others][:_RECENT_FILES]
+        save_settings(self.session.settings)
+        self._show_recent()
+
+    def _forget_file(self, path: str) -> None:
+        files = self.session.settings.recent_files
+        self.session.settings.recent_files = [known for known in files if known != path]
+        save_settings(self.session.settings)
+        self._show_recent()
+
+    def _show_recent(self) -> None:
+        files = self.session.settings.recent_files
+        self._start_page.set_recent(files)
+        self._recent_menu.clear()
+        self._recent_menu.menuAction().setEnabled(bool(files))
+        for path in files:
+            action = self._recent_menu.addAction(Path(path).name.replace("&", "&&"))
+            action.setToolTip(path)
+            action.triggered.connect(lambda _=False, p=path: self._open_recent(p))
+        self._recent_menu.setToolTipsVisible(True)
 
     def _remember_directory(self, path: str) -> None:
         self.session.settings.last_directory = str(Path(path).parent)
@@ -591,9 +687,26 @@ class MainWindow(QMainWindow):
     # -- transformations ------------------------------------------------------------------
 
     def _apply_filter(self) -> None:
-        predicate = self._filter_input.text().strip()
-        if predicate and self.session.dataset is not None:
-            self._apply_command(FilterRows(predicate))
+        text = self._filter_input.text().strip()
+        if not text or self.session.dataset is None:
+            return
+        try:
+            condition = readable_condition(text, self.session.dataset.schema)
+        except ValueError as exc:
+            self._show_error(str(exc))
+            self._filter_input.setFocus()
+            return
+        self._filter_input.setText(condition)  # with whatever had to be mended
+        self._apply_command(FilterRows(condition))
+
+    def _choose_filter(self, column: str = "") -> None:
+        """Put a condition together from lists; it is shown in the box, too, to learn from."""
+        if self.session.dataset is None:
+            return
+        dialog = FilterDialog(self.session.dataset, self, column)
+        if dialog.exec() == FilterDialog.DialogCode.Accepted:
+            self._filter_input.setText(dialog.condition())
+            self._apply_filter()
 
     def _apply_command(self, command: Command) -> None:
         self._apply_steps([command])
@@ -706,7 +819,7 @@ class MainWindow(QMainWindow):
             return
         menu = build_column_menu(
             self.session, self._table_model.column_name(section), self._apply_command,
-            self._use_in_filter, self,
+            self._choose_filter, self,
         )
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         menu.popup(position)
@@ -728,11 +841,6 @@ class MainWindow(QMainWindow):
             self._table_view.scrollTo(
                 self._table_model.index(row, section), QTableView.ScrollHint.PositionAtTop)
         self._table_view.selectColumn(section)
-
-    def _use_in_filter(self, name: str) -> None:
-        text = self._filter_input.text().strip()
-        self._filter_input.setText(f"{text} AND {name} " if text else f"{name} ")
-        self._filter_input.setFocus()
 
     def _on_undo(self) -> None:
         if not self._busy and self.session.can_undo():
@@ -765,7 +873,16 @@ class MainWindow(QMainWindow):
         self._quality_panel.refresh_columns()
         self._viz_panel.refresh_columns()
         self._assistant_panel.refresh_examples()
+        self._show_what_is_possible()
         self._update_title()
+
+    def _show_what_is_possible(self) -> None:
+        """Before there is data, show the ways to get to some and nothing that cannot work yet."""
+        is_open = self.session.dataset is not None
+        self._pages.setCurrentWidget(self._tabs if is_open else self._start_page)
+        self._quality_panel.setEnabled(is_open)
+        for action in self._need_data:
+            action.setEnabled(is_open)
 
     def _refresh_table(self) -> None:
         dataset, profile = self.session.dataset, self.session.profile
@@ -778,6 +895,7 @@ class MainWindow(QMainWindow):
         self._table_model.set_dataset(dataset, rows, self.session.settings.ui.table_page_size)
         self._header.fit(self._table_model.longest_values())
         self._finder.set_columns(dataset.columns, dataset.variable_labels)
+        self._filter_input.set_columns(dataset.columns)
         for bar, position in zip(bars, positions):
             bar.setValue(position)
         self._size_label.setText(

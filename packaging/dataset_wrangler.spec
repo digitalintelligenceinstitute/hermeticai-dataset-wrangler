@@ -21,6 +21,8 @@ src = project_root / "src"
 datas = []
 # Bundle the translation files (src/dataset_wrangler/locales/*.json).
 datas += [(str(src / "dataset_wrangler" / "locales"), "dataset_wrangler/locales")]
+# Bundle the sample survey offered on the start page.
+datas += [(str(src / "dataset_wrangler" / "samples"), "dataset_wrangler/samples")]
 # Bundle brand assets (DII tower logo + optional fonts).
 datas += [(str(src / "dataset_wrangler" / "ui" / "assets"), "dataset_wrangler/ui/assets")]
 # Polars/pyarrow ship data/binaries that PyInstaller needs help finding.

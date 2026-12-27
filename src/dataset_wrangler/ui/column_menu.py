@@ -25,17 +25,11 @@ _NUMBER_FILLS = ["mean", "median", "interpolate"]
 _FILLS = ["mode", "ffill", "bfill"]
 
 
-def quoted(column: str) -> str:
-    """``column`` as it has to be written in a filter."""
-    escaped = column.replace('"', '""')
-    return f'"{escaped}"'
-
-
 def build_column_menu(
     session: Session,
     column: str,
     apply: Callable[[Command], None],
-    use_in_filter: Callable[[str], None],
+    filter_by: Callable[[str], None],
     parent: QWidget,
 ) -> QMenu:
     """Build the menu for ``column``. ``apply`` receives the chosen command."""
@@ -78,7 +72,7 @@ def build_column_menu(
     menu.addSeparator()
     add(menu, tr("column.sort_asc"), lambda: SortRows([column]))
     add(menu, tr("column.sort_desc"), lambda: SortRows([column], descending=True))
-    menu.addAction(tr("column.filter")).triggered.connect(lambda: use_in_filter(quoted(column)))
+    menu.addAction(tr("column.filter")).triggered.connect(lambda: filter_by(column))
     return menu
 
 

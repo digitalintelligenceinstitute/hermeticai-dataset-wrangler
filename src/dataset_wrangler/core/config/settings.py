@@ -73,6 +73,8 @@ class AppSettings(BaseModel):
     ui: UISettings = Field(default_factory=UISettings)
     # Directory last used in file dialogs, for convenience.
     last_directory: str = ""
+    # The files opened last, the latest first.
+    recent_files: list[str] = Field(default_factory=list)
     # Number of worker rows to sample when the profiler needs examples/most-common values.
     profile_sample_rows: int = Field(default=100_000, gt=0)
 

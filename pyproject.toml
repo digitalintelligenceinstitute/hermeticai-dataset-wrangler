@@ -73,7 +73,7 @@ dataset-wrangler-gui = "dataset_wrangler.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-dataset_wrangler = ["locales/*.json", "ui/assets/*.svg", "ui/assets/fonts/*.ttf"]
+dataset_wrangler = ["locales/*.json", "samples/*.csv", "ui/assets/*.svg", "ui/assets/fonts/*.ttf"]
 
 [tool.ruff]
 line-length = 100

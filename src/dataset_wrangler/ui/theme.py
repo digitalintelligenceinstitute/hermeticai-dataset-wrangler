@@ -219,6 +219,8 @@ QWidget {{
 }}
 QMainWindow, QDialog {{ background-color: {pal.bg}; }}
 QLabel {{ background: transparent; }}
+QLabel#startTitle {{ font-size: {round(font_px * 1.6)}px; font-weight: 600; color: {pal.heading}; }}
+QLabel#startHint {{ color: {pal.muted}; }}
 QMainWindow::separator {{ background: {line}; width: 1px; height: 1px; }}
 QMainWindow::separator:hover {{ background: {pal.accent}; }}
 
@@ -291,6 +293,11 @@ QLineEdit, QPlainTextEdit, QTextEdit, QTextBrowser, QSpinBox, QDoubleSpinBox, QC
 }}
 QLineEdit:focus, QPlainTextEdit:focus, QTextBrowser:focus,
 QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {pal.accent}; }}
+QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {{
+    color: {pal.muted_disabled}; border-color: {line_soft};
+}}
+QLabel:disabled, QCheckBox:disabled, QToolButton:disabled {{ color: {pal.muted_disabled}; }}
+QToolButton#collapsibleHeader:disabled {{ color: {pal.muted}; }}
 QComboBox::drop-down {{ border: none; width: 26px; }}
 QComboBox::down-arrow {{ image: url("{arrow}"); width: 12px; height: 12px; }}
 QSpinBox, QDoubleSpinBox {{ padding-right: 24px; }}

@@ -29,7 +29,7 @@ def explain(exc: BaseException) -> str:
         hint = re.search(r'Did you mean "([^"]+)"', text)
         return message + (" " + tr("error.did_you_mean", column=hint.group(1)) if hint else "")
     if isinstance(exc, pl.exceptions.SQLInterfaceError | pl.exceptions.SQLSyntaxError):
-        return tr("error.filter_syntax", detail=_first_paragraph(text.removeprefix("sql parser error: ")))
+        return tr("error.filter_syntax", detail=sql_problem(text))
     if isinstance(exc, pl.exceptions.NoDataError):
         return tr("error.no_data")
     if isinstance(exc, pl.exceptions.DuplicateError):
@@ -58,6 +58,21 @@ def explain(exc: BaseException) -> str:
     if isinstance(exc, MemoryError):
         return tr("error.memory")
     return _first_paragraph(text) or type(exc).__name__
+
+
+def sql_problem(said: str) -> str:
+    """What Polars says about a condition it cannot read, in words, with the word in question."""
+    if "Unterminated" in said:
+        return tr("filter.open_quote")
+    if "found: EOF" in said:
+        return tr("filter.unfinished")
+    function = re.search(r"unsupported function '([^']+)'", said)
+    if function:
+        return tr("filter.unknown_function", name=function[1])
+    found = re.search(r"found: (.+?) at Line", said)
+    if found:
+        return tr("filter.unexpected", word=found[1])
+    return tr("filter.unreadable")
 
 
 def _first_paragraph(text: str) -> str:

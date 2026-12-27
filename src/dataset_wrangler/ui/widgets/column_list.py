@@ -25,14 +25,15 @@ class ColumnList(QWidget):
     changed = Signal()
 
     def __init__(
-        self, columns: Iterable[str], checked: Iterable[str] = (), parent: QWidget | None = None
+        self, columns: Iterable[str], checked: Iterable[str] = (), parent: QWidget | None = None,
+        placeholder: str = "",
     ) -> None:
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
         self._search = QLineEdit()
-        self._search.setPlaceholderText(tr("columns.search"))
+        self._search.setPlaceholderText(placeholder or tr("columns.search"))
         self._search.setClearButtonEnabled(True)
         self._search.textChanged.connect(self._narrow)
         row.addWidget(self._search, 1)
