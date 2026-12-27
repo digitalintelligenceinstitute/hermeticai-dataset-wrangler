@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from dataset_wrangler.core.i18n import tr
-from dataset_wrangler.core.llm import AssistantReply, LLMConnectionError, ProposedCommand
+from dataset_wrangler.core.llm import AssistantReply, ProposedCommand
 from dataset_wrangler.core.transform.base import Command
 from dataset_wrangler.ui.session import Session
 from dataset_wrangler.ui.workers import CallableWorker, run_worker
@@ -92,7 +92,8 @@ class AssistantPanel(QWidget):
         self._pool = QThreadPool.globalInstance()
         self._chat_history: list[dict[str, str]] = []
         self._pending: ProposalCard | None = None  # the card whose step is being carried out
-        self._conversation = 0  # changes with the dataset, so a late reply can be recognised
+        self._conversation = 0  # changes when a reply is no longer wanted
+        self._waiting = False
 
         layout = QVBoxLayout(self)
 
@@ -114,7 +115,7 @@ class AssistantPanel(QWidget):
         self._input.setPlaceholderText(tr("assistant.placeholder"))
         self._input.returnPressed.connect(self._on_send)
         self._send_btn = QPushButton(tr("assistant.send"))
-        self._send_btn.clicked.connect(self._on_send)
+        self._send_btn.clicked.connect(self._on_button)
         input_row.addWidget(self._input)
         input_row.addWidget(self._send_btn)
         layout.addLayout(input_row)
@@ -135,21 +136,14 @@ class AssistantPanel(QWidget):
         self._append("user", text)
         self._set_busy(True)
 
-        profile = self._session.profile
-        url = self._session.settings.llm.base_url
+        profile, history = self._session.profile, list(self._chat_history)
+        assistant, conversation = self._session.assistant, self._conversation
 
         def task() -> AssistantReply:
-            try:
-                return self._session.assistant.ask(
-                    text, profile=profile, history=list(self._chat_history)
-                )
-            except LLMConnectionError as exc:
-                # Only genuine connection failures get the "server not reachable" wording.
-                raise RuntimeError(
-                    tr("assistant.disconnected", url=url) + f"\n({exc})"
-                ) from exc
-
-        conversation = self._conversation
+            return assistant.ask(
+                text, profile=profile, history=history,
+                cancelled=lambda: conversation != self._conversation,
+            )
 
         def finished(reply: AssistantReply) -> None:
             if conversation == self._conversation:
@@ -164,6 +158,19 @@ class AssistantPanel(QWidget):
         worker.signals.failed.connect(failed)
         run_worker(worker, self._pool)
 
+    def _on_button(self) -> None:
+        if self._waiting:
+            self.stop()
+        else:
+            self._on_send()
+
+    def stop(self) -> None:
+        """Stop waiting for the model; its answer is dropped and the server told to give up."""
+        if self._waiting:
+            self._conversation += 1
+            self._set_busy(False)
+            self._append("system", tr("assistant.stopped"))
+
     def _on_reply(self, user_text: str, reply: AssistantReply) -> None:
         self._set_busy(False)
         self._chat_history.append({"role": "user", "content": user_text})
@@ -176,9 +183,6 @@ class AssistantPanel(QWidget):
             self._append("system", tr("assistant.skipped", ops=", ".join(reply.skipped)))
 
     def _on_failed(self, error: str) -> None:
-        # ``error`` already carries the right wording: connection problems are rephrased with the
-        # server URL in the worker; anything else surfaces as itself rather than a misleading
-        # "not reachable" message.
         self._set_busy(False)
         self._append("system", error)
 
@@ -237,7 +241,8 @@ class AssistantPanel(QWidget):
         self._log.append(f'<p style="color:{color}"><b>{tr("assistant.role." + role)}:</b> {safe}</p>')
 
     def _set_busy(self, busy: bool) -> None:
-        self._send_btn.setEnabled(not busy)
+        self._waiting = busy
+        self._send_btn.setText(tr("assistant.stop" if busy else "assistant.send"))
         self._input.setEnabled(not busy)
         if busy:
             self._append("system", tr("assistant.thinking"))

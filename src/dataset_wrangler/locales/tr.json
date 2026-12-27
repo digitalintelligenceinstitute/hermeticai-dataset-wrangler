@@ -512,5 +512,20 @@
   "steps.parts_left": "Bazı değerlerde {parts} parça var ama {n} ad verildi; fazla parçalar yeni sütunlara yazılmaz.",
   "survey.stray": "Bunlar eksik değer koduna benziyor ve sonucu bozar: {columns}. Önce boş değere çevirin (Anket → Eksik değer kodları).",
   "steps.columns": "Sütunlar",
-  "survey.distorted": "aşağıda belirtilen kodlar yüzünden yanıltıcı."
+  "survey.distorted": "aşağıda belirtilen kodlar yüzünden yanıltıcı.",
+  "assistant.stop": "Durdur",
+  "assistant.stopped": "Durduruldu.",
+  "assistant.no_model": "Sunucu çalışıyor ama yüklü bir model yok. LM Studio'da bir model yükleyip yeniden sorun.",
+  "assistant.too_long": "İstek modelin bağlamına sığmıyor. Modeli daha büyük bir bağlam uzunluğuyla (8192 ya da üstü) yükleyin.",
+  "assistant.refused": "Sunucu isteği kabul etmedi: {error}",
+  "assistant.timeout": "Model {s} saniyedir yanıt vermiyor.",
+  "assistant.empty": "Model boş yanıt verdi. Yeniden sorun ya da başka bir model seçin.",
+  "assistant.cut_off": "Yanıt {n} jetonu aşınca yarıda kesildi. Bir seferde daha az şey isteyin ya da daha az düşünen bir model kullanın.",
+  "assistant.unusable": "Model bir öneri yazdı ama okunabilir biçimde değil. Mümkünse başka sözcüklerle yeniden sorun.",
+  "step.text_cluster_plan": "{column} sütunundaki serbest yanıtları temalara ayır",
+  "quality.tc_theme": "Tema {n}",
+  "quality.tc_none": "Temasız",
+  "quality.tc_unlabelled": "Temaların hepsi etiketlenemedi: {error}",
+  "codebook.not_enriched": "Modelin yanıtında kullanılabilir açıklama yoktu. Yeniden deneyin.",
+  "step.given_format": " (biçim: {fmt})"
 }

@@ -512,5 +512,20 @@
   "steps.parts_left": "Some values have {parts} parts but there are only {n} names; the parts beyond that are not kept.",
   "survey.stray": "These look like missing-value codes and would distort the result: {columns}. Turn them into blanks first (Survey → Missing-value codes).",
   "steps.columns": "Columns",
-  "survey.distorted": "distorted by the codes named below."
+  "survey.distorted": "distorted by the codes named below.",
+  "assistant.stop": "Stop",
+  "assistant.stopped": "Stopped.",
+  "assistant.no_model": "The server is running, but no model is loaded. Load a model in LM Studio and ask again.",
+  "assistant.too_long": "The request does not fit into the model's context. Load the model with a larger context length (8,192 or more).",
+  "assistant.refused": "The server did not accept the request: {error}",
+  "assistant.timeout": "The model has not responded for {s} seconds.",
+  "assistant.empty": "The model gave an empty answer. Ask again or choose another model.",
+  "assistant.cut_off": "The answer was longer than {n} tokens and broke off. Ask for fewer things at once, or use a model that thinks less.",
+  "assistant.unusable": "The model proposed something, but in a form that cannot be read. Ask again, in other words if possible.",
+  "step.text_cluster_plan": "Group the free-text responses in column {column} into themes",
+  "quality.tc_theme": "Theme {n}",
+  "quality.tc_none": "No theme",
+  "quality.tc_unlabelled": "Not all themes could be labelled: {error}",
+  "codebook.not_enriched": "The model's answer contained no usable descriptions. Try again.",
+  "step.given_format": " using '{fmt}'"
 }

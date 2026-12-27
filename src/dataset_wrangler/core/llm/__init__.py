@@ -7,13 +7,21 @@ data change auditable and reproducible — a hard requirement for research use.
 """
 
 from dataset_wrangler.core.llm.assistant import Assistant, AssistantReply, ProposedCommand
-from dataset_wrangler.core.llm.client import LLMClient, LLMConnectionError, is_local_address
+from dataset_wrangler.core.llm.client import (
+    LLMCancelled,
+    LLMClient,
+    LLMConnectionError,
+    LLMError,
+    is_local_address,
+)
 
 __all__ = [
     "Assistant",
     "AssistantReply",
     "ProposedCommand",
+    "LLMCancelled",
     "LLMClient",
     "LLMConnectionError",
+    "LLMError",
     "is_local_address",
 ]

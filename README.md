@@ -237,7 +237,7 @@ disk:
 | `+ tabfm` | **+1 MB** | it only adds glue — the model weights and torch are shared |
 | **Total** | **~2.5 GB** | |
 
-Models are **not** bundled: the embedding model (~80 MB) and the TabFM checkpoint download once
+Models are **not** bundled: the embedding model (~470 MB) and the TabFM checkpoint download once
 from the Hugging Face Hub on first use, then live in the local HF cache. That first download is the
 only time the app touches the network besides your own LLM server — **your data still never leaves
 the machine**.
@@ -246,8 +246,22 @@ If you want a lean install, dropping `sentence-transformers`/`umap-learn`/`hdbsc
 `dependencies` removes ~900 MB; the code degrades gracefully (the Quality panel greys those
 sections out and tells the user what to install).
 
+### Choosing a local model
+
+Tried in LM Studio 0.4.30 with eleven Turkish requests (merge city spellings, code answers, build a
+scale score, filter, group, split, dates …): in the last full run **Gemma 4 E4B** and **Qwen 3.5 9B**
+each got all ten requested changes right and answered the question correctly. That is one small
+dataset and answers vary, so do look at the preview. Load the model with a **context length of
+8,192** or more: the instructions take about 2,000 tokens, a table with 60 columns 3,000 more.
+
 ### Performance notes
 
+- **Thinking is skipped for small tasks.** Naming a theme took Qwen 3.5 9B 59 s and 1,300 tokens with
+  its reasoning and 3 s without. Theme names and codebook texts are therefore requested with
+  `reasoning_effort: "none"` (ignored gracefully by servers that do not know it).
+- **Clustering model.** On 100 Turkish answers about five topics, the multilingual default put about
+  nine in ten clustered answers into the right theme; the English-only `all-MiniLM-L6-v2` did no
+  better than chance.
 - **TabFM ensemble size.** TabFM defaults to `n_estimators=32`. Measured on CPU (300-row context,
   52 predictions): 8.4 s @ 1 estimator vs **389 s @ 32**, with mean absolute error flat at ~224
   either way — the ensemble bought nothing because the data was already at its noise floor. We
@@ -273,8 +287,9 @@ sections out and tells the user what to install).
   data in `tests/test_codegen_equivalence.py`, and the results are compared with the app's own.
 - **UI smoke tests** run under Qt's `offscreen` platform (`QT_QPA_PLATFORM=offscreen`) so the
   window, table model, and command flow can be exercised in CI without a screen.
-- **LLM parsing is tested without a server** — the propose→approve JSON contract is unit-tested
-  against canned model outputs, including malformed/unknown ops.
+- **The assistant is tested without a model** — `tests/test_local_model.py` replays replies and errors
+  recorded from LM Studio with Gemma 4 E4B and Qwen 3.5 9B through a small local server: unescaped
+  quotes, broken-off answers, misquoted values, no model loaded, context too small.
 
 ---
 

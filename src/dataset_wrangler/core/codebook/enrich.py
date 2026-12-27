@@ -3,18 +3,19 @@
 Given the deterministic dictionary, the local model fills in two descriptive fields per variable:
 a plain-language ``description`` (the likely meaning) and a refined ``measurement_level``. It only
 *adds prose* — it never changes counts, types, or category codes — so the result is safe to review
-and edit before export. If the LLM is unavailable, the dictionary is simply returned unchanged.
+and edit before export. If the LLM is unavailable, the dictionary stays as it is.
 """
 
 from __future__ import annotations
 
-import json
-import re
+from dataclasses import replace
 
 from dataset_wrangler.core.codebook.models import DataDictionary
-from dataset_wrangler.core.llm.client import LLMClient, LLMConnectionError
+from dataset_wrangler.core.llm.client import LLMClient, LLMError
+from dataset_wrangler.core.llm.replies import extract_json
 
-_JSON_FENCE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.DOTALL)
+# Descriptions of more variables than this may not fit into one answer.
+_PER_REQUEST = 12
 _VALID_LEVELS = {"nominal", "ordinal", "interval", "ratio"}
 
 _SYSTEM_EN = """\
@@ -67,6 +68,8 @@ def _describe_variables(dictionary: DataDictionary) -> str:
             cats = f" categories=[{shown}]"
         label = f" label='{v.label}'" if v.label else ""
         examples = f" examples={v.examples[:4]}" if v.examples else ""
+        if v.valid_range:  # otherwise four examples of a 1–5 scale read like a 1–4 scale
+            examples += f" range={v.valid_range}"
         lines.append(
             f"- {v.name}{label} type={v.semantic_type}"
             f" level={v.measurement_level or '?'}{examples}{cats}"
@@ -76,11 +79,8 @@ def _describe_variables(dictionary: DataDictionary) -> str:
 
 def parse_enrichment(raw: str) -> dict[str, dict[str, str]]:
     """Extract ``{name: {description, measurement_level}}`` from a model reply."""
-    match = _JSON_FENCE.search(raw)
-    payload_text = match.group(1) if match else raw
-    try:
-        payload = json.loads(payload_text)
-    except json.JSONDecodeError:
+    payload, _ = extract_json(raw)
+    if payload is None:
         return {}
     variables = payload.get("variables", payload)  # tolerate a top-level map
     if not isinstance(variables, dict):
@@ -115,10 +115,18 @@ def apply_enrichment(dictionary: DataDictionary, enrichment: dict[str, dict[str,
 def enrich_dictionary(
     dictionary: DataDictionary, client: LLMClient, *, language: str = "en"
 ) -> int:
-    """Enrich ``dictionary`` in place using ``client``. Returns count updated (0 if unavailable)."""
-    messages = build_enrichment_messages(dictionary, language)
-    try:
-        raw = client.chat(messages)
-    except LLMConnectionError:
-        return 0
-    return apply_enrichment(dictionary, parse_enrichment(raw))
+    """Enrich ``dictionary`` in place using ``client``. Returns the number of variables updated.
+
+    Raises :class:`LLMError` if the model fails before anything has been described.
+    """
+    updated = 0
+    for start in range(0, len(dictionary.variables), _PER_REQUEST):
+        part = replace(dictionary, variables=dictionary.variables[start:start + _PER_REQUEST])
+        try:
+            raw = client.chat(build_enrichment_messages(part, language), think=False)
+        except LLMError:
+            if not updated:
+                raise
+            break
+        updated += apply_enrichment(part, parse_enrichment(raw))
+    return updated

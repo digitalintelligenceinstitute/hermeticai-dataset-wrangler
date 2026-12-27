@@ -10,7 +10,7 @@ in tool-calling support. A robust JSON contract works across LM Studio, Ollama a
 
 from __future__ import annotations
 
-from dataset_wrangler.core.profiling.models import DatasetProfile
+from dataset_wrangler.core.profiling.models import ColumnProfile, DatasetProfile
 
 # Compact, model-facing description of the commands the assistant is allowed to propose. Keep this
 # in sync with dataset_wrangler.core.transform.commands.
@@ -29,8 +29,9 @@ Available operations (use the exact "op" string and params shape):
                                    "decimal": "."|","|null}   # decimal mark in text numbers;
                                                               # null = detect
 - parse_dates             params: {"column": str, "fmt": str|null, "as_date": bool,
-                                   "dayfirst": bool|null}     # 05.09.2023 = 5 Sep if true;
-                                                              # null = detect
+                                   "dayfirst": bool|null}     # text → date; fmt like "%d.%m.%Y",
+                                                              # best left null = detect;
+                                                              # 05.09.2023 = 5 Sep if dayfirst
 - clean_text              params: {"column": str, "operations": [ ...in order... ]}
                                    ops: strip, lower, upper, title, normalize_unicode, squeeze_ws,
                                    remove_accents, remove_punctuation, remove_emoji, remove_html,
@@ -41,7 +42,7 @@ Available operations (use the exact "op" string and params shape):
                                    "source": "unix_s"|"unix_ms"|"unix_us"|"excel_serial",
                                    "as_date": bool}   # convert numeric timestamps/serial dates
 - replace_regex           params: {"column": str, "pattern": str, "replacement": str, "all": bool}
-- filter_rows             params: {"predicate": str}   # SQL WHERE clause, table is FROM tbl
+- filter_rows             params: {"predicate": str}   # SQL condition without the word WHERE
 - sort_rows               params: {"by": [str], "descending": bool}
 - handle_outliers         params: {"column": str, "method": "iqr"|"zscore"|"isolation_forest",
                                    "action": "remove"|"null"|"clip"|"flag"}
@@ -84,6 +85,31 @@ Available operations (use the exact "op" string and params shape):
 - text_cluster            params: {"column": str, "min_cluster_size": int}
                                    # cluster open-ended free-text answers into themes; adds
                                    # <column>_cluster_id
+"""
+
+REPAIR_REQUEST = """\
+Your last reply was not valid JSON. Send it again as one ```json block. Inside texts, write \\" for a
+quotation mark or avoid quotation marks altogether."""
+
+# Mistakes local models actually made when the assistant was tried with them.
+_HINTS = """\
+Hints:
+- Steps run in the given order; a later step sees the columns made by an earlier one, e.g.
+  reverse_code on "q3" with suffix "_r" makes "q3_r", and scale_score then uses "q3_r", not "q3".
+- "No answer" codes such as 99 or "yok": mark_missing, never replace_regex or remap_values.
+- Reversed (negatively worded) items: reverse_code. Mean or sum of several columns per person:
+  scale_score.
+- "Average income by gender" and the like are requests for group_by_aggregate: propose it. The table
+  is then replaced by one row per group, which the user can undo.
+- Different spellings of the same thing: remap_values, mapping every variant in "values" to the one
+  correct spelling with its usual capitals. Copy the variants exactly, letter by letter (I and İ
+  are different letters). This one step is enough: no clean_text before it, because "lower" would
+  change the variants, and is not a correction by itself.
+- Worded answers to numbers: code_answers. remap_values always leaves text.
+- code_answers and remap_values must cover every value listed in "values"; values left out of
+  code_answers become blank.
+- split_column: copy the delimiter exactly from the data, with its spaces: "A, B" needs ", ".
+- filter_rows keeps the rows that match. "Older than 30" is > 30, not >= 30.
 """
 
 _PROTOCOL_EN = """\
@@ -136,10 +162,17 @@ def build_system_prompt(profile: DatasetProfile | None, language: str = "en") ->
     protocol = _PROTOCOL_TR if language == "tr" else _PROTOCOL_EN
     # NOTE: a plain substitution, never str.format() — the protocol text contains literal JSON
     # braces ({"message": ...}) that format() would misread as replacement fields.
-    prompt = protocol.replace("{catalog}", COMMAND_CATALOG)
+    prompt = protocol.replace("{catalog}", COMMAND_CATALOG + "\n" + _HINTS)
     if profile is not None:
         prompt += "\n\nCURRENT DATASET:\n" + summarise_profile(profile)
     return prompt
+
+
+# A category with at most this many values is listed completely: the model can only merge spellings or
+# number answers that it has been shown.
+_ALL_VALUES = 10
+_MAX_VALUE_CHARS = 60
+_SUMMARY_CHARS = 7000
 
 
 def summarise_profile(profile: DatasetProfile, max_columns: int = 60) -> str:
@@ -153,24 +186,39 @@ def summarise_profile(profile: DatasetProfile, max_columns: int = 60) -> str:
     if ov.constant_columns:
         lines.append(f"constant_columns={ov.constant_columns}")
     lines.append("columns:")
+    room = _SUMMARY_CHARS
     for col in profile.columns[:max_columns]:
-        flags = []
-        if col.has_malformed_numbers:
-            flags.append("malformed_numbers")
-        if col.has_malformed_dates:
-            flags.append("malformed_dates")
-        if col.has_leading_trailing_ws:
-            flags.append("whitespace")
-        if col.has_invisible_chars:
-            flags.append("invisible_chars")
-        if col.is_nearly_constant:
-            flags.append("nearly_constant")
-        flag_str = f" flags={flags}" if flags else ""
-        ex = col.examples[:3]
-        lines.append(
-            f"  - {col.name} [{col.dtype}, {col.semantic_type.value}] "
-            f"missing={col.missing_pct}% unique={col.unique} examples={ex}{flag_str}"
-        )
+        line = f"  - {col.name} [{col.dtype}, {col.semantic_type.value}] missing={col.missing_pct}%"
+        # In a wide table the later columns are only named, so that the question still fits.
+        if room > 0:
+            line += _details(col)
+        room -= len(line)
+        lines.append(line)
     if len(profile.columns) > max_columns:
         lines.append(f"  … and {len(profile.columns) - max_columns} more columns")
     return "\n".join(lines)
+
+
+def _details(col: ColumnProfile) -> str:
+    flags = [name for name, on in (
+        ("malformed_numbers", col.has_malformed_numbers),
+        ("malformed_dates", col.has_malformed_dates),
+        ("whitespace", col.has_leading_trailing_ws),
+        ("invisible_chars", col.has_invisible_chars),
+        ("nearly_constant", col.is_nearly_constant),
+    ) if on]
+    text = f" unique={col.unique}"
+    if isinstance(col.min, int | float) and isinstance(col.max, int | float):
+        text += f" min={col.min} max={col.max}"
+    if 0 < col.unique <= _ALL_VALUES and len(col.most_common) == col.unique:
+        values = ", ".join(f"{_short(value)} ×{n}" for value, n in col.most_common)
+        text += f" values=[{values}]"
+    else:
+        text += f" examples=[{', '.join(_short(value) for value in col.examples[:3])}]"
+    return text + (f" flags={flags}" if flags else "")
+
+
+def _short(value: object) -> str:
+    if not isinstance(value, str):
+        return str(value)
+    return repr(value if len(value) <= _MAX_VALUE_CHARS else value[:_MAX_VALUE_CHARS] + "…")

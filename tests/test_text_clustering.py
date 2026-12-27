@@ -108,6 +108,35 @@ def test_codegen_compiles() -> None:
     compile("import pandas as pd\ndf=None\n" + cmd.to_pandas(), "<pd>", "exec")
 
 
+def test_names_are_not_carried_over_to_other_answers(survey: Dataset) -> None:
+    """Next year's theme 0 is another theme; last year's name for it would be plain wrong."""
+    first = TextClusterCommand("answer", 2, labels={0: "Pricing", 1: "Speed", -1: "None"})
+    first.apply(survey)
+    saved = command_from_dict(first.to_dict())
+    again = saved.apply(survey).collect()["answer_cluster_label"].to_list()
+    assert again == ["Pricing", "Pricing", "Speed", "Speed", "None", "None"]
+    new = Dataset.from_frame(pl.DataFrame({"answer": ["high price", "slow", "nice"]}), name="n")
+    assert saved.apply(new).collect()["answer_cluster_label"].to_list() == [
+        "Theme 1", "Theme 2", "None"]
+
+
+@pytest.mark.parametrize("same_answers", [True, False])
+def test_exported_code_treats_names_the_same_way(survey: Dataset, same_answers, monkeypatch) -> None:
+    command = TextClusterCommand("answer", 2, labels={0: "Pricing", 1: "Speed"})
+    command.apply(survey)
+    data = survey if same_answers else Dataset.from_frame(pl.DataFrame({"answer": ["price", "slow"]}))
+    monkeypatch.setattr(command, "_cluster_code", lambda texts: (
+        f"_txt = [str(_t or '').strip() for _t in {texts}]\n"
+        f"_ids = {_fake_cluster(data.collect()['answer']).cluster_ids}\n"
+    ))
+    expected = command.apply(data).collect()["answer_cluster_label"].to_list()
+    for library, frame, code in (("pl", data.collect(), command.to_polars()),
+                                 ("pd", data.collect().to_pandas(), command.to_pandas())):
+        names = {library: __import__({"pl": "polars", "pd": "pandas"}[library]), "df": frame}
+        exec(code, names)  # noqa: S102
+        assert list(names["df"]["answer_cluster_label"]) == expected
+
+
 # -- helpers / labelling ------------------------------------------------------------------
 
 
@@ -123,9 +152,11 @@ def test_label_clusters_with_fake_client(survey: Dataset) -> None:
     samples = samples_by_cluster(series, _fake_cluster(series).cluster_ids)
 
     class FakeClient:
-        def chat(self, messages):
-            text = messages[-1]["content"].lower()
-            return "Pricing concerns" if "price" in text or "expensive" in text else "Speed issues"
+        def chat(self, messages, think=True):
+            assert not think
+            first, second = messages[-1]["content"].lower().split("[1]")
+            assert "expensive" in first and "expensive" not in second
+            return "[0]: Pricing concerns\n**1:** \"Speed issues\"\n[7]: Made up"
 
     labels = label_clusters(samples, FakeClient())
     assert labels == {0: "Pricing concerns", 1: "Speed issues"}

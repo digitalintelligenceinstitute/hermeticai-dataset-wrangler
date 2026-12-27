@@ -244,7 +244,7 @@ class RemapValues(Command):
 
     def __init__(self, column: str, mapping: dict[str, str]) -> None:
         self.column = column
-        self.mapping = dict(mapping)
+        self.mapping = {str(k): None if v is None else str(v) for k, v in mapping.items()}
 
     def apply(self, dataset: Dataset) -> Dataset:
         if not self.mapping:
@@ -254,7 +254,7 @@ class RemapValues(Command):
 
     def describe(self) -> str:
         n = len(self.mapping)
-        targets = sorted(set(self.mapping.values()))
+        targets = sorted({v for v in self.mapping.values() if v is not None})
         canon = ", ".join(targets[:3]) + (" …" if len(targets) > 3 else "")
         return tr("step.remap_values", n=n, column=self.column, targets=canon)
 

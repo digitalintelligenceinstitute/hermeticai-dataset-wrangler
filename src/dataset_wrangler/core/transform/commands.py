@@ -18,7 +18,7 @@ import polars as pl
 from dataset_wrangler.core import parsing
 from dataset_wrangler.core.engine.dataset import Dataset
 from dataset_wrangler.core.i18n import term, tr
-from dataset_wrangler.core.quality.text_clustering import DEFAULT_MODEL, cluster_texts
+from dataset_wrangler.core.quality.text_clustering import DEFAULT_MODEL, cluster_texts, fingerprint
 from dataset_wrangler.core.transform.base import Command, register_command
 
 # Temporary row-index column used to merge cluster ids back with a lazy join.
@@ -411,6 +411,31 @@ class CastType(Command):
                    decimal=params.get("decimal"))
 
 
+def strptime_format(fmt: str | None) -> str | None:
+    """Understand ``dd.mm.yyyy`` (or ``GG.AA.YYYY``) as ``%d.%m.%Y``.
+
+    Taken literally, such a format would match no date at all and blank the whole column. Returns
+    ``None``, i.e. "find out", for anything that cannot be understood.
+    """
+    if not fmt or "%" in fmt:
+        return fmt or None
+    seen_hour = False
+
+    def code(match: re.Match[str]) -> str:
+        nonlocal seen_hour
+        token = match.group().lower()
+        if token in ("h", "hh"):
+            seen_hour = True
+            return "%H"
+        if token in ("m", "mm"):
+            return "%M" if seen_hour else "%m"
+        return {"yyyy": "%Y", "yy": "%y", "d": "%d", "dd": "%d", "g": "%d", "gg": "%d",
+                "a": "%m", "aa": "%m", "ss": "%S"}.get(token, "?")
+
+    result = re.sub(r"[^\W\d_]+", code, fmt)
+    return None if "?" in result or "%" not in result else result
+
+
 @register_command
 class ParseDates(Command):
     """Parse a text column into Date/Datetime, tolerating several formats in the same column.
@@ -424,7 +449,7 @@ class ParseDates(Command):
     def __init__(self, column: str, fmt: str | None = None, as_date: bool = False,
                  dayfirst: bool | None = None) -> None:
         self.column = column
-        self.fmt = fmt          # explicit format, or None to try the common ones
+        self.fmt = strptime_format(fmt)  # explicit format, or None to try the common ones
         self.as_date = as_date  # True -> Date, False -> Datetime
         self.dayfirst = dayfirst
 
@@ -443,7 +468,7 @@ class ParseDates(Command):
 
     def describe(self) -> str:
         kind = term("date" if self.as_date else "datetime")
-        fmt = f" using '{self.fmt}'" if self.fmt else tr("step.inferred_format")
+        fmt = tr("step.given_format", fmt=self.fmt) if self.fmt else tr("step.inferred_format")
         return tr("step.parse_dates", column=self.column, kind=kind, fmt=fmt)
 
     def to_polars(self, frame_var: str = "df") -> str:
@@ -757,7 +782,8 @@ class FilterRows(Command):
     type_name: ClassVar[str] = "filter_rows"
 
     def __init__(self, predicate: str) -> None:
-        self.predicate = predicate
+        # "WHERE age > 35;" is how SQL is usually written, and what language models tend to send.
+        self.predicate = re.sub(r"(?i)^\s*where\s+", "", predicate).strip().rstrip("; ")
 
     def apply(self, dataset: Dataset) -> Dataset:
         ctx = pl.SQLContext(tbl=dataset.frame)
@@ -882,7 +908,9 @@ class TextClusterCommand(Command):
 
     Adds an integer ``<column>_cluster_id`` column (``-1`` = uncategorised). If a ``labels`` map is
     supplied (typically produced by the optional LLM labeller), an additional
-    ``<column>_cluster_label`` column is added.
+    ``<column>_cluster_label`` column is added. Other answers form other themes under the same
+    numbers, so the labels are only used for the answers they were made for (``labels_for``); when a
+    saved pipeline runs on new data, the themes are called "Theme 1", "Theme 2" … instead.
 
     Only the target text column is materialised for embedding; the cluster ids are merged back with
     a lazy left-join, so every other column of the frame stays lazy. With a fixed random seed the
@@ -898,7 +926,9 @@ class TextClusterCommand(Command):
         min_cluster_size: int = 10,
         model_name: str = DEFAULT_MODEL,
         labels: dict[int, str] | None = None,
+        labels_for: str | None = None,
     ) -> None:
+        self.labels_for = labels_for  # recorded on first apply
         self.column = column
         self.min_cluster_size = min_cluster_size
         self.model_name = model_name
@@ -923,8 +953,13 @@ class TextClusterCommand(Command):
             id_col: pl.Series(id_col, result.cluster_ids, dtype=pl.Int32),
         }
         if self.labels:
+            answers = fingerprint(collected.get_column(self.column))
+            self.labels_for = self.labels_for or answers
+            names, numbered = self._names()
+            if answers != self.labels_for:
+                names = {-1: names[-1]}
             data[f"{self.column}_cluster_label"] = [
-                self.labels.get(cid, "Uncategorized") for cid in result.cluster_ids
+                names.get(cid) or numbered.format(n=cid + 1) for cid in result.cluster_ids
             ]
         additions = pl.DataFrame(data)
 
@@ -932,8 +967,27 @@ class TextClusterCommand(Command):
         return dataset.with_frame(new_frame)
 
     def describe(self) -> str:
-        n = self._n_themes if self._n_themes is not None else "?"
-        return tr("step.text_cluster", column=self.column, n=n)
+        if self._n_themes is None:  # not carried out yet
+            return tr("step.text_cluster_plan", column=self.column)
+        return tr("step.text_cluster", column=self.column, n=self._n_themes)
+
+    def _names(self) -> tuple[dict[int, str], str]:
+        """The labels, including one for "no theme", and the pattern for themes without a label."""
+        return {-1: "Uncategorized", **(self.labels or {})}, tr("quality.tc_theme", n="{n}")
+
+    def _label_code(self) -> str:
+        """Code computing ``_names`` from ``_txt`` and ``_ids``."""
+        names, numbered = self._names()
+        code = f"_labels = {names!r}\n"
+        if self.labels_for:
+            code += (
+                f"# The names fit the answers they were made for; other answers form other themes.\n"
+                f"import hashlib\n"
+                f"if hashlib.sha256('\\n'.join(_txt).encode('utf-8')).hexdigest()[:16] "
+                f"!= {self.labels_for!r}:\n"
+                f"    _labels = {{-1: _labels[-1]}}\n"
+            )
+        return code + f"_names = [_labels.get(_id) or {numbered!r}.format(n=_id + 1) for _id in _ids]\n"
 
     def _cluster_code(self, texts: str) -> str:
         """Code computing ``_ids`` the way :func:`cluster_texts` does (empty answers stay -1)."""
@@ -965,10 +1019,9 @@ class TextClusterCommand(Command):
         )
         if self.labels:
             code += (
-                f"\n_labels = {self.labels!r}\n"
+                f"\n{self._label_code()}"
                 f"{frame_var} = {frame_var}.with_columns(pl.Series("
-                f"{self.column + '_cluster_label'!r}, "
-                f"[_labels.get(_id, 'Uncategorized') for _id in _ids]))"
+                f"{self.column + '_cluster_label'!r}, _names))"
             )
         return code
 
@@ -978,9 +1031,8 @@ class TextClusterCommand(Command):
         code += f"{frame_var}[{self.column + '_cluster_id'!r}] = _ids"
         if self.labels:
             code += (
-                f"\n_labels = {self.labels!r}\n"
-                f"{frame_var}[{self.column + '_cluster_label'!r}] = "
-                f"[_labels.get(_id, 'Uncategorized') for _id in _ids]"
+                f"\n{self._label_code()}"
+                f"{frame_var}[{self.column + '_cluster_label'!r}] = _names"
             )
         return code
 
@@ -990,6 +1042,7 @@ class TextClusterCommand(Command):
             "min_cluster_size": self.min_cluster_size,
             "model_name": self.model_name,
             "labels": self.labels,
+            "labels_for": self.labels_for,
         }
 
     @classmethod
@@ -999,4 +1052,5 @@ class TextClusterCommand(Command):
             min_cluster_size=params.get("min_cluster_size", 10),
             model_name=params.get("model_name", DEFAULT_MODEL),
             labels=params.get("labels"),
+            labels_for=params.get("labels_for"),
         )

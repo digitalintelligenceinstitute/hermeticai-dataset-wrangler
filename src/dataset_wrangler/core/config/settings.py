@@ -39,7 +39,9 @@ class LLMSettings(BaseModel):
     # Empty means "use whatever model the server currently has loaded".
     model: str = ""
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
-    max_tokens: int = Field(default=2048, gt=0)
+    # Models that think first spend part of this on thinking.
+    max_tokens: int = Field(default=4096, gt=0)
+    # How long the server may stay silent, not how long an answer may take.
     request_timeout_s: float = Field(default=120.0, gt=0)
     # Hard guardrail: the assistant may *propose* commands but never auto-applies them.
     require_confirmation: bool = True
@@ -79,6 +81,10 @@ def load_settings(path: Path | None = None) -> AppSettings:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except (yaml.YAMLError, OSError):
         return AppSettings()
+    # Earlier versions wrote their own, too small, limit into every file; it was never a choice.
+    if isinstance(raw, dict) and isinstance(raw.get("llm"), dict):
+        if raw["llm"].get("max_tokens") == 2048:
+            del raw["llm"]["max_tokens"]
     try:
         return AppSettings.model_validate(raw)
     except Exception:

@@ -7,14 +7,18 @@ internet: the base URL is user-configured and expected to be a loopback / LAN ad
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import Iterator, Sequence
+import re
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from dataset_wrangler.core.config import LLMSettings
+from dataset_wrangler.core.i18n import grouped, tr
+from dataset_wrangler.core.llm.replies import looks_like_json
 
 if TYPE_CHECKING:  # pragma: no cover
-    from openai import OpenAI
+    from openai import OpenAI, Stream
+    from openai.types.chat import ChatCompletionChunk
 
 # A chat message is a plain ``{"role": ..., "content": ...}`` dict.
 Message = dict[str, str]
@@ -31,16 +35,29 @@ def is_local_address(url: str) -> bool:
         return False
 
 
-class LLMConnectionError(RuntimeError):
-    """Raised when the local LLM server cannot be reached or returns an error."""
+class LLMError(RuntimeError):
+    """The model did not give a usable answer; the message says why, in the user's language."""
+
+
+class LLMConnectionError(LLMError):
+    """The server cannot be reached at all."""
+
+
+class LLMCancelled(LLMError):
+    """The user stopped waiting for the answer."""
+
+
+# Some servers leave the reasoning of a "thinking" model in the answer.
+_THINKING = re.compile(r"^\s*<think>.*?(?:</think>|\Z)", re.DOTALL)
 
 
 class LLMClient:
-    """Blocking + streaming chat completions against a local, OpenAI-compatible server."""
+    """Chat completions against a local, OpenAI-compatible server."""
 
     def __init__(self, settings: LLMSettings) -> None:
         self._settings = settings
         self._client: OpenAI | None = None
+        self._can_skip_thinking = True  # until the server objects
 
     # -- lazy client construction ---------------------------------------------------------
 
@@ -49,7 +66,7 @@ class LLMClient:
             try:
                 from openai import OpenAI
             except ImportError as exc:  # pragma: no cover - environment dependent
-                raise LLMConnectionError(
+                raise LLMError(
                     "The 'openai' package is required for the AI assistant."
                 ) from exc
             self._client = OpenAI(
@@ -79,40 +96,89 @@ class LLMClient:
         try:
             resp = self._ensure_client().models.list()
             return [m.id for m in resp.data]
+        except LLMError:
+            raise
         except Exception as exc:
-            raise LLMConnectionError(str(exc)) from exc
+            raise self._explained(exc) from exc
 
     # -- completions ----------------------------------------------------------------------
 
-    def chat(self, messages: Sequence[Message]) -> str:
-        """Return a single, complete assistant message."""
-        try:
-            resp = self._ensure_client().chat.completions.create(
-                model=self._model(),
-                messages=list(messages),
-                temperature=self._settings.temperature,
-                max_tokens=self._settings.max_tokens,
-                stream=False,
-            )
-        except Exception as exc:
-            raise LLMConnectionError(str(exc)) from exc
-        return resp.choices[0].message.content or ""
+    def chat(
+        self,
+        messages: Sequence[Message],
+        *,
+        think: bool = True,
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> str:
+        """Return a single, complete assistant message.
 
-    def chat_stream(self, messages: Sequence[Message]) -> Iterator[str]:
-        """Yield incremental content chunks as the model generates them."""
+        ``think=False`` asks a "thinking" model to answer straight away. For a task like naming a
+        theme, Qwen 3.5 9B otherwise spent a minute and 1,300 tokens on an answer of three words.
+
+        The answer is read piece by piece, for two reasons: the time limit then applies to a server
+        that has stopped responding, not to a slow one that is still writing, and closing the
+        stream when ``cancelled`` turns true makes the server stop working on the answer.
+        """
+        parts: list[str] = []
+        cut_off = False
         try:
-            stream = self._ensure_client().chat.completions.create(
+            with self._start(messages, think) as stream:
+                for chunk in stream:
+                    if cancelled():
+                        raise LLMCancelled(tr("assistant.stopped"))
+                    for choice in chunk.choices[:1]:
+                        parts.append((choice.delta.content if choice.delta else None) or "")
+                        cut_off = cut_off or choice.finish_reason == "length"
+        except LLMError:
+            raise
+        except Exception as exc:
+            raise self._explained(exc) from exc
+        text = _THINKING.sub("", "".join(parts)).strip()
+        # Half a sentence can still be read; half a proposal cannot be used.
+        if cut_off and (not text or looks_like_json(text)):
+            raise LLMError(tr("assistant.cut_off", n=grouped(self._settings.max_tokens)))
+        if not text:
+            raise LLMError(tr("assistant.empty"))
+        return text + (" …" if cut_off else "")
+
+    def _start(self, messages: Sequence[Message], think: bool) -> Stream[ChatCompletionChunk]:
+        import openai
+
+        def create(**extra: str) -> Stream[ChatCompletionChunk]:
+            return self._ensure_client().chat.completions.create(
                 model=self._model(),
                 messages=list(messages),
                 temperature=self._settings.temperature,
                 max_tokens=self._settings.max_tokens,
                 stream=True,
+                **extra,
             )
-            for chunk in stream:
-                if not chunk.choices:
-                    continue
-                delta = chunk.choices[0].delta
-                if delta and delta.content:
-                    yield delta.content
-        except Exception as exc:
-            raise LLMConnectionError(str(exc)) from exc
+
+        if not think and self._can_skip_thinking:
+            try:
+                return create(reasoning_effort="none")
+            except (openai.BadRequestError, openai.UnprocessableEntityError):
+                # Perhaps the server does not know the option; if it was something else, the plain
+                # request fails as well and explains itself.
+                stream = create()
+                self._can_skip_thinking = False
+                return stream
+        return create()
+
+    def _explained(self, exc: Exception) -> LLMError:
+        """Tell apart a server that is not there from one that cannot answer this request."""
+        import openai
+
+        if isinstance(exc, openai.APITimeoutError):
+            return LLMError(tr("assistant.timeout", s=round(self._settings.request_timeout_s)))
+        if isinstance(exc, openai.APIConnectionError):
+            return LLMConnectionError(tr("assistant.disconnected", url=self._settings.base_url))
+        detail = str(exc)
+        if isinstance(exc, openai.APIError):
+            body = exc.body.get("error", exc.body) if isinstance(exc.body, dict) else exc.body
+            detail = str((body.get("message") if isinstance(body, dict) else body) or detail)
+        if "no models loaded" in detail.lower():
+            return LLMError(tr("assistant.no_model"))
+        if "context" in detail.lower() and ("length" in detail.lower() or "size" in detail.lower()):
+            return LLMError(tr("assistant.too_long"))
+        return LLMError(tr("assistant.refused", error=detail))

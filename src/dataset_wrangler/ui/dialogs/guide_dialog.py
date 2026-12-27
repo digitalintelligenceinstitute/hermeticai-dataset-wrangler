@@ -110,7 +110,8 @@ fit.</p>
 <h3 style="color:{heading}">The AI assistant</h3>
 <p>The <b>AI Assistant</b> panel connects to a local LLM (e.g. LM Studio at
 <code>http://127.0.0.1:1234</code>). It <i>proposes</i> changes with rationale and risks — nothing
-is applied until you click <b>Apply</b>.</p>
+is applied until you click <b>Apply</b>. Load a model there first, with a context length of 8,192 or
+more. An answer can take half a minute or longer; <b>Stop</b> ends the wait.</p>
 
 <h3 style="color:{heading}">Appearance</h3>
 <p>Use the <b>View</b> menu to switch <b>theme</b> (Dark / Light) and <b>font size</b>, and to
@@ -182,7 +183,8 @@ adımların hepsi uygulanır, biri uymuyorsa hiçbiri uygulanmaz.</p>
 <h3 style="color:{heading}">Yapay zekâ asistanı</h3>
 <p><b>Yapay Zekâ Asistanı</b> paneli yerel bir LLM'e bağlanır (ör. LM Studio,
 <code>http://127.0.0.1:1234</code>). Değişiklikleri gerekçe ve risklerle <i>önerir</i>; siz
-<b>Uygula</b>'ya basana kadar hiçbir şey uygulanmaz.</p>
+<b>Uygula</b>'ya basana kadar hiçbir şey uygulanmaz. Önce orada bir model yükleyin; bağlam uzunluğu en
+az 8192 olsun. Yanıt yarım dakika ya da daha uzun sürebilir; <b>Durdur</b> beklemeyi bitirir.</p>
 
 <h3 style="color:{heading}">Görünüm</h3>
 <p><b>Görünüm</b> menüsünden <b>tema</b> (Koyu / Açık) ve <b>yazı boyutu</b> değiştirebilir, panelleri

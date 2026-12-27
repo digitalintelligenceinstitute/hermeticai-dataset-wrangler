@@ -136,8 +136,7 @@ class CodebookDialog(QDialog):
     def _on_enriched(self, updated: int) -> None:
         self._enrich_btn.setEnabled(True)
         if updated == 0:
-            url = self._session.settings.llm.base_url
-            self._status.setText(tr("assistant.disconnected", url=url))
+            self._status.setText(tr("codebook.not_enriched"))
             return
         self._status.setText(tr("codebook.enriched", count=updated))
         self._render()

@@ -522,22 +522,31 @@ class QualityPanel(QWidget):
         self._tc_hint.setText(tr("assistant.thinking"))
         session, language = self._session, self._session.settings.ui.language
 
-        def task() -> dict[int, str]:
+        def task() -> tuple[dict[int, str], str]:
+            problems: list[str] = []
             series = session.dataset.frame.select(column).collect().get_column(column)
             result = cluster_texts(series, min_cluster_size=mcs)
             samples = samples_by_cluster(series, result.cluster_ids)
-            return label_clusters(samples, session.llm, language=language)
+            labels = label_clusters(
+                samples, session.llm, language=language, on_error=problems.append)
+            if labels:  # a theme without a label is still a theme, not "no theme"
+                labels = {cid: labels.get(cid) or tr("quality.tc_theme", n=cid + 1)
+                          for cid in sorted(samples)} | {-1: tr("quality.tc_none")}
+            return labels, "".join(problems)
 
         worker = CallableWorker(task)
         worker.signals.finished.connect(
-            lambda labels: self._on_labels_ready(column, mcs, labels)
+            lambda found: self._on_labels_ready(column, mcs, *found)
         )
         worker.signals.failed.connect(self._on_textcluster_failed)
         run_worker(worker, self._pool)
 
-    def _on_labels_ready(self, column: str, mcs: int, labels: dict[int, str]) -> None:
+    def _on_labels_ready(
+        self, column: str, mcs: int, labels: dict[int, str], problem: str
+    ) -> None:
         self._tc_run.setEnabled(True)
-        self._tc_hint.setText(tr("quality.tc_hint"))
+        self._tc_hint.setText(
+            tr("quality.tc_unlabelled", error=problem) if problem else tr("quality.tc_hint"))
         self.command_approved.emit(TextClusterCommand(column, mcs, labels=labels or None))
 
     def _on_textcluster_failed(self, error: str) -> None:
